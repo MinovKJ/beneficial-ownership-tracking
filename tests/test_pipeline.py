@@ -115,3 +115,48 @@ def test_orchestrator_detects_prompt_injection_flag():
     injection_logs = [e for e in orchestrator.audit_log if "INJECTION_DETECTED" in e.action]
     assert len(injection_logs) > 0
 
+
+def test_uncited_critical_edge_downgrades_evidence_grade():
+    """Verifies that an uncited edge along the critical UBO->Seed ownership path degrades the overall evidence grade."""
+    orchestrator = OrchestratorAgent()
+    original_fetch = orchestrator.crawler.fetch_ownership_links
+
+    def mock_fetch(entity_id: str):
+        links = original_fetch(entity_id)
+        if entity_id == "comp_brockville_bvi":
+            for link in links:
+                if link.from_entity_id == "person_johan_smyth":
+                    link.citation = None
+                    link.evidence_grade = EvidenceGrade.HYPOTHESIS
+        return links
+
+    orchestrator.crawler.fetch_ownership_links = mock_fetch
+
+    request = VerificationRequest(entity_name="Brockville Corporation Ltd", jurisdiction="VG", max_depth=3)
+    response = orchestrator.run_investigation(request)
+
+    assert response.evidence_grade == EvidenceGrade.HYPOTHESIS
+
+
+def test_crawler_live_psc_caching():
+    """Verifies that live PSC entities are cached and retrievable as INDIVIDUALs."""
+    from src.agents.crawler import RegistryCrawlerAgent
+    from src.core.models import Entity, EntityType
+
+    crawler = RegistryCrawlerAgent()
+    psc_id = "psc_test_etag_99"
+    crawler._live_entity_cache[psc_id] = Entity(
+        id=psc_id,
+        name="Sir Arthur Conan",
+        entity_type=EntityType.INDIVIDUAL,
+        jurisdiction="GB",
+        address="London, UK",
+        metadata={"kind": "individual-person-with-significant-control"},
+    )
+
+    retrieved = crawler.get_entity_by_id(psc_id)
+    assert retrieved is not None
+    assert retrieved.name == "Sir Arthur Conan"
+    assert retrieved.entity_type == EntityType.INDIVIDUAL
+
+

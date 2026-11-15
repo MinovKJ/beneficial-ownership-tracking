@@ -38,8 +38,10 @@ class RiskScoringAgent:
             g.add_edge(edge.from_entity_id, edge.to_entity_id)
 
         # 1. Circular ownership / layering loops
+        # FIX: use nx.is_directed_acyclic_graph() which is O(V + E) via topological sort.
+        # nx.simple_cycles() has exponential worst-case complexity on dense graphs.
         try:
-            if list(nx.simple_cycles(g)):
+            if not nx.is_directed_acyclic_graph(g):
                 flags.add(RiskFlag.CIRCULAR_OWNERSHIP)
         except Exception:
             pass

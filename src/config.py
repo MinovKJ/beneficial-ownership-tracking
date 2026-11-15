@@ -23,6 +23,9 @@ class Settings(BaseSettings):
     # CORS
     cors_allowed_origins: Optional[str] = None
 
+    # Database storage
+    database_path: str = "investigations.db"
+
     # Server
     api_host: str = "0.0.0.0"
     api_port: int = 8000

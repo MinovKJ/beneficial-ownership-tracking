@@ -170,6 +170,7 @@ class OrchestratorAgent:
                         graph_memory.add_entity(parent_entity)
 
                     visited_entities.add(parent_id)
+                    visited_entities.add(parent_entity.id)
                     # FIX: enqueue the canonical entity's ID (may differ after merge)
                     queue.append((parent_entity.id, depth + 1))
 
@@ -252,26 +253,33 @@ class OrchestratorAgent:
             if nid not in corp_controlled and nid != seed_entity.id
         ]
 
-        # 6. Determine Evidence Grade — per-path grading for seed → UBO paths
-        # FIX: only degrade to HYPOTHESIS if a path-critical edge is uncited;
-        # peripheral edges (non-UBO paths) are separately flagged, not escalated globally.
-        seed_to_ubo_edges: Set[Tuple[str, str]] = set()
+        # 6. Determine Evidence Grade — per-path grading for UBO → seed ownership chains
+        # Edge semantics: from_entity_id (controller) -> to_entity_id (controlled target).
+        # Paths flow from ubo.id (source) to seed_entity.id (target).
+        critical_chain_edges: Set[Tuple[str, str]] = set()
         for ubo in ubos:
             try:
-                paths = list(nx.all_simple_paths(nx_graph, source=seed_entity.id, target=ubo.id))
+                paths = list(nx.all_simple_paths(nx_graph, source=ubo.id, target=seed_entity.id))
                 for path in paths:
                     for i in range(len(path) - 1):
-                        seed_to_ubo_edges.add((path[i], path[i + 1]))
+                        critical_chain_edges.add((path[i], path[i + 1]))
             except (nx.NetworkXError, nx.NodeNotFound):
                 pass
 
         overall_grade = EvidenceGrade.EVIDENCE
-        for edge in inv_graph.edges:
-            edge_pair = (edge.from_entity_id, edge.to_entity_id)
-            # Only critical-path edges affect the overall grade
-            if edge_pair in seed_to_ubo_edges and edge.evidence_grade != EvidenceGrade.EVIDENCE:
-                overall_grade = EvidenceGrade.HYPOTHESIS
-                break
+        if critical_chain_edges:
+            # Check critical path edges connecting UBOs to the seed entity
+            for edge in inv_graph.edges:
+                edge_pair = (edge.from_entity_id, edge.to_entity_id)
+                if edge_pair in critical_chain_edges and edge.evidence_grade != EvidenceGrade.EVIDENCE:
+                    overall_grade = EvidenceGrade.HYPOTHESIS
+                    break
+        else:
+            # If no confirmed UBO paths exist, any uncited edge in the graph degrades evidence grade
+            for edge in inv_graph.edges:
+                if edge.evidence_grade != EvidenceGrade.EVIDENCE:
+                    overall_grade = EvidenceGrade.HYPOTHESIS
+                    break
 
         return VerificationResponse(
             investigation_id=investigation_id,

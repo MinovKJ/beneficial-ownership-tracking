@@ -33,7 +33,13 @@ This document details all technical fixes, security hardening, architectural imp
 | **Injection Flagging** | `src/agents/orchestrator.py`, `src/agents/risk_scorer.py` | Propagated detected prompt injection to `RiskFlag.PROMPT_INJECTION_DETECTED` and elevated risk score | ✅ Implemented |
 | **NLP Performance** | `src/agents/resolution.py` | Added session vector embedding cache and refined suffix regexes to protect personal names | ✅ Implemented |
 | **Repo Cleanliness** | Root directory | Purged redundant draft files (`change.md`, `chnage.md`) | ✅ Resolved |
-| **Test Suite** | `tests/` | 19 comprehensive unit, pipeline, storage, injection, and report tests | ✅ 19/19 Passing |
+| **Evidence Grading** | `src/agents/orchestrator.py` | Corrected inverted UBO→Seed path query in directed graph so uncited critical links downgrade evidence grade | ✅ Resolved |
+| **Live Connectors** | `src/agents/crawler.py` | Added `_live_entity_cache` to resolve live Companies House PSC natural persons and UBOs | ✅ Resolved |
+| **Entity Resolution** | `src/agents/resolution.py` | Added numeric/series token divergence check to prevent false-positive merges on numbered shell entities | ✅ Resolved |
+| **Graph Performance** | `src/agents/risk_scorer.py` | Replaced exponential `nx.simple_cycles()` with $O(V+E)$ DAG topological sort cycle check | ✅ Resolved |
+| **Cloud Run Port** | `Dockerfile` | Replaced hardcoded port with dynamic `${PORT:-8000}` binding for Cloud Run compliance | ✅ Resolved |
+| **Storage Path Config** | `src/config.py`, `docker-compose.yml` | Added configurable `DATABASE_PATH` so volume mounts properly persist SQLite database | ✅ Resolved |
+| **Test Suite** | `tests/` | 26 comprehensive unit, pipeline, resolution, storage, and injection tests | ✅ 26/26 Passing |
 
 ---
 

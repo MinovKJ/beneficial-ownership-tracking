@@ -4,6 +4,7 @@ import sqlite3
 from contextlib import contextmanager
 from typing import Generator, List, Optional
 
+from src.config import settings
 from src.core.models import AuditEntry, VerificationResponse
 
 logger = logging.getLogger(__name__)
@@ -22,16 +23,14 @@ class StorageManager:
     - Investigations use INSERT OR REPLACE for idempotency.
     """
 
-    def __init__(self, db_path: str = "investigations.db") -> None:
-        self.db_path = db_path
+    def __init__(self, db_path: Optional[str] = None) -> None:
+        self.db_path = db_path or settings.database_path
         self._init_db()
 
     @contextmanager
     def _connection(self) -> Generator[sqlite3.Connection, None, None]:
-        conn = sqlite3.connect(self.db_path, check_same_thread=False)
+        conn = sqlite3.connect(self.db_path, timeout=30.0, check_same_thread=False)
         conn.row_factory = sqlite3.Row
-        # WAL mode: safe for concurrent readers under a single writer.
-        conn.execute("PRAGMA journal_mode=WAL")
         conn.execute("PRAGMA foreign_keys=ON")
         try:
             yield conn
@@ -43,6 +42,7 @@ class StorageManager:
 
     def _init_db(self) -> None:
         with self._connection() as conn:
+            conn.execute("PRAGMA journal_mode=WAL")
             conn.execute("""
                 CREATE TABLE IF NOT EXISTS investigations (
                     investigation_id TEXT PRIMARY KEY,

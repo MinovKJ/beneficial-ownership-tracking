@@ -143,6 +143,14 @@ class EntityResolutionAgent:
         if norm_a == norm_b:
             return 1.0
 
+        # Pass 1b: Check for numeric or series token divergence.
+        # Entities like "Apex Holdings 1" vs "Apex Holdings 2" are distinct corporate vehicles.
+        # If numbers present in normalized names differ, do not merge.
+        nums_a = set(re.findall(r"\b\d+\b", norm_a))
+        nums_b = set(re.findall(r"\b\d+\b", norm_b))
+        if nums_a != nums_b:
+            return 0.0
+
         # Pass 2: token-set overlap (order-insensitive — handles "Smith, John A." vs "John A. Smith")
         tokens_a = set(norm_a.split())
         tokens_b = set(norm_b.split())

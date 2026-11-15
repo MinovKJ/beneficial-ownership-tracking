@@ -22,6 +22,8 @@ class RegistryCrawlerAgent:
     def __init__(self, guardrail_monitor: Optional[GuardrailMonitor] = None):
         self.guardrail = guardrail_monitor or GuardrailMonitor()
         self._mock_registry_data = self._init_mock_data()
+        # In-memory cache for live entities fetched from Companies House or external APIs
+        self._live_entity_cache: Dict[str, Entity] = {}
 
     def _safe_text(self, value: Optional[str], field_label: str = "field") -> str:
         if not value:
@@ -52,15 +54,22 @@ class RegistryCrawlerAgent:
 
     def get_entity_by_id(self, entity_id: str) -> Optional[Entity]:
         """Fetches an entity record directly by its unique registry ID."""
-        # Check mock data
+        # 1. Check live entity cache (PSCs and fetched live profiles)
+        if entity_id in self._live_entity_cache:
+            return self._live_entity_cache[entity_id]
+
+        # 2. Check mock data
         data = self._mock_registry_data.get(entity_id)
         if data:
             return self._build_entity(entity_id, data)
 
-        # Check live Companies House if entity_id is a UK registration number
+        # 3. Check live Companies House if entity_id is a UK registration number
         if settings.companies_house_api_key and entity_id.startswith("uk_"):
             comp_num = entity_id.replace("uk_", "")
-            return self._fetch_company_profile_live(comp_num)
+            profile = self._fetch_company_profile_live(comp_num)
+            if profile:
+                self._live_entity_cache[entity_id] = profile
+            return profile
 
         return None
 
@@ -173,6 +182,25 @@ class RegistryCrawlerAgent:
                     name = psc.get("name", "Unknown PSC")
                     kind = psc.get("kind", "")
                     psc_id = f"psc_{psc.get('etag', uuid.uuid4().hex[:8])}"
+
+                    # Register the PSC entity in the live cache so get_entity_by_id can resolve it
+                    is_individual = "individual" in kind.lower()
+                    addr_dict = psc.get("address", {})
+                    addr_str = ", ".join(v for v in addr_dict.values() if isinstance(v, str))
+                    psc_entity = Entity(
+                        id=psc_id,
+                        name=self._safe_text(name),
+                        entity_type=EntityType.INDIVIDUAL if is_individual else EntityType.COMPANY,
+                        jurisdiction="GB",
+                        address=self._safe_text(addr_str) or None,
+                        metadata={
+                            "kind": kind,
+                            "natures_of_control": psc.get("natures_of_control", []),
+                            "nationality": psc.get("nationality"),
+                            "country_of_residence": psc.get("country_of_residence"),
+                        },
+                    )
+                    self._live_entity_cache[psc_id] = psc_entity
 
                     citation = Citation(
                         source="UK Companies House PSC Register",
