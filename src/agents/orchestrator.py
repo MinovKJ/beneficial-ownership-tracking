@@ -1,5 +1,10 @@
 import uuid
-from typing import List, Dict, Set, Optional
+import logging
+from collections import deque
+from typing import List, Dict, Set, Optional, Tuple
+
+import networkx as nx
+
 from src.core.models import (
     Entity,
     EntityType,
@@ -7,13 +12,17 @@ from src.core.models import (
     VerificationResponse,
     EvidenceGrade,
     AuditEntry,
-    RelationshipType
+    RelationshipType,
+    RiskFlag,
 )
 from src.agents.crawler import RegistryCrawlerAgent
 from src.agents.resolution import EntityResolutionAgent
 from src.agents.graph_memory import GraphMemoryAgent
 from src.agents.risk_scorer import RiskScoringAgent
 from src.agents.guardrails import GuardrailMonitor
+
+logger = logging.getLogger(__name__)
+
 
 class OrchestratorAgent:
     """Coordinates multi-agent traversal, entity resolution, risk scoring, and audit logging."""
@@ -32,22 +41,28 @@ class OrchestratorAgent:
     def run_investigation(self, request: VerificationRequest) -> VerificationResponse:
         """Executes a full multi-hop beneficial ownership investigation."""
         investigation_id = f"inv_{uuid.uuid4().hex[:12]}"
-        
+
         self._log_action(
             agent="Orchestrator",
             action="INITIALIZE_INVESTIGATION",
-            details={"investigation_id": investigation_id, "query": request.entity_name, "max_depth": request.max_depth}
+            details={
+                "investigation_id": investigation_id,
+                "query": request.entity_name,
+                "max_depth": request.max_depth,
+            },
         )
 
         # 1. Search for Seed Entity
+        # FIX: enforce read-only boundary on all crawler actions
+        self.guardrail.enforce_read_only_boundary("get_entity_search")
         seed_candidates = self.crawler.search_entity(request.entity_name, request.jurisdiction)
+
         if not seed_candidates:
-            # Create a default seed placeholder if not found in mock/live registry
             seed_entity = Entity(
                 id=f"ent_{uuid.uuid4().hex[:8]}",
                 name=request.entity_name,
                 entity_type=EntityType.COMPANY,
-                jurisdiction=request.jurisdiction
+                jurisdiction=request.jurisdiction,
             )
         else:
             seed_entity = seed_candidates[0]
@@ -59,30 +74,42 @@ class OrchestratorAgent:
         self._log_action(
             agent="RegistryCrawler",
             action="SEED_RESOLVED",
-            details={"entity_id": seed_entity.id, "name": seed_entity.name}
+            details={"entity_id": seed_entity.id, "name": seed_entity.name},
         )
 
-        # 2. Multi-hop traversal queue: (entity_id, current_depth)
-        queue: List[tuple] = [(seed_entity.id, 0)]
+        # 2. Multi-hop BFS traversal
+        # FIX: use deque (O(1) popleft) instead of list.pop(0) (O(n))
+        # FIX: track visited *edges* as well as entities to prevent duplicate edges
+        #      and handle circular structures correctly
+        queue: deque = deque([(seed_entity.id, 0)])
         visited_entities: Set[str] = {seed_entity.id}
+        visited_edges: Set[Tuple[str, str, str]] = set()
 
         while queue:
-            current_id, depth = queue.pop(0)
+            current_id, depth = queue.popleft()
             if depth >= request.max_depth:
                 continue
 
-            # Fetch controlling edges for current entity
+            # FIX: enforce read-only boundary before every fetch
+            self.guardrail.enforce_read_only_boundary("fetch_ownership_links")
             edges = self.crawler.fetch_ownership_links(current_id)
+
             self._log_action(
                 agent="RegistryCrawler",
                 action="FETCH_LINKS",
-                details={"entity_id": current_id, "links_found": len(edges), "depth": depth}
+                details={"entity_id": current_id, "links_found": len(edges), "depth": depth},
             )
 
             for edge in edges:
+                # FIX: deduplicate edges by (from, to, relationship) key
+                edge_key = (edge.from_entity_id, edge.to_entity_id, edge.relationship.value)
+                if edge_key in visited_edges:
+                    continue
+                visited_edges.add(edge_key)
+
                 parent_id = edge.from_entity_id
 
-                # Resolve or register parent entity in memory
+                # Resolve or register parent entity
                 if parent_id not in visited_entities:
                     parent_entity = self.crawler.get_entity_by_id(parent_id)
                     if not parent_entity:
@@ -90,29 +117,69 @@ class OrchestratorAgent:
                         if parent_candidates:
                             parent_entity = parent_candidates[0]
                         else:
+                            # FIX: use UNKNOWN type instead of guessing from ID string
                             parent_entity = Entity(
                                 id=parent_id,
                                 name=parent_id.replace("_", " ").title(),
-                                entity_type=EntityType.INDIVIDUAL if "person" in parent_id else EntityType.COMPANY
+                                entity_type=EntityType.UNKNOWN,
                             )
 
-                    # Fuzzy entity resolution check against existing nodes
-                    match, score = self.resolution.match_canonical(parent_entity.name, graph_memory.list_entities())
+                    # FIX: pass through guardrail before registering
+                    validated_entity_name, injection_flag = self.guardrail.sanitize_text(parent_entity.name)
+                    if injection_flag:
+                        self._log_action(
+                            agent="GuardrailMonitor",
+                            action="INJECTION_DETECTED_ENTITY_NAME",
+                            details={"entity_id": parent_id, "original": parent_entity.name},
+                        )
+                        parent_entity = parent_entity.model_copy(update={"name": validated_entity_name})
+
+                    # Fuzzy entity resolution against existing graph nodes
+                    match, score = self.resolution.match_canonical(
+                        parent_entity.name, graph_memory.list_entities()
+                    )
+
                     if match and match.id != parent_entity.id:
+                        # FIX: after merge, queue the *canonical* entity ID, not parent_id
+                        # so its outgoing links are still traversed under the right ID
                         self._log_action(
                             agent="EntityResolution",
                             action="ENTITY_MERGE",
-                            details={"original": parent_entity.name, "canonical": match.name, "score": score}
+                            details={
+                                "original": parent_entity.name,
+                                "canonical": match.name,
+                                "score": score,
+                            },
                         )
                         parent_entity = match
+                        # Rewrite the edge to point to the canonical entity
+                        edge = edge.model_copy(update={"from_entity_id": match.id})
                     else:
                         graph_memory.add_entity(parent_entity)
 
                     visited_entities.add(parent_id)
-                    queue.append((parent_id, depth + 1))
+                    # FIX: enqueue the canonical entity's ID (may differ after merge)
+                    queue.append((parent_entity.id, depth + 1))
 
-                # Add edge with citation check
-                graph_memory.add_edge(edge)
+                # FIX: check add_edge() return value; log audit event on failure
+                added = graph_memory.add_edge(edge)
+                if not added:
+                    self._log_action(
+                        agent="GraphMemory",
+                        action="EDGE_DROP",
+                        details={
+                            "from": edge.from_entity_id,
+                            "to": edge.to_entity_id,
+                            "relationship": edge.relationship.value,
+                            "reason": "One or both endpoint entities not registered in graph at time of edge insertion.",
+                        },
+                    )
+                    logger.warning(
+                        "Edge dropped: %s -> %s (%s). Entity registration may be out of order.",
+                        edge.from_entity_id,
+                        edge.to_entity_id,
+                        edge.relationship.value,
+                    )
 
         # 3. Export completed graph
         inv_graph = graph_memory.export_graph()
@@ -122,19 +189,73 @@ class OrchestratorAgent:
         self._log_action(
             agent="RiskScorer",
             action="EVALUATION_COMPLETE",
-            details={"risk_score": risk_score, "flags": [f.value for f in risk_flags]}
+            details={"risk_score": risk_score, "flags": [f.value for f in risk_flags]},
         )
 
-        # 5. Extract Ultimate Beneficial Owners (Natural persons or top-level controllers)
+        # 5. Extract Ultimate Beneficial Owners
+        # Edge semantics: from_entity_id = controller/owner, to_entity_id = entity being controlled.
+        # So A→B means "A owns/controls B".
+        #
+        # A true UBO is an individual who:
+        #   (a) actively controls at least one entity via BENEFICIAL_OWNER or SHAREHOLDER edge, AND
+        #   (b) is NOT themselves the target of a BENEFICIAL_OWNER/SHAREHOLDER edge
+        #       from a *corporate or trust* entity (no corporate layer above them).
+        #
+        # Nominee edges are excluded from (b) — a person being listed as a nominee
+        # is not the same as being corporately "owned".
+
+        nx_graph = nx.DiGraph()
+        for node in inv_graph.nodes:
+            nx_graph.add_node(node.id)
+        for e in inv_graph.edges:
+            nx_graph.add_edge(e.from_entity_id, e.to_entity_id)
+
+        entity_lookup = {node.id: node for node in inv_graph.nodes}
+
+        # (a) Individuals who control at least one entity
+        active_controllers: Set[str] = {
+            e.from_entity_id
+            for e in inv_graph.edges
+            if e.relationship in (RelationshipType.BENEFICIAL_OWNER, RelationshipType.SHAREHOLDER)
+            and entity_lookup.get(e.from_entity_id) is not None
+            and entity_lookup[e.from_entity_id].entity_type == EntityType.INDIVIDUAL
+        }
+
+        # (b) Individuals who are themselves under corporate control
+        corp_controlled: Set[str] = {
+            e.to_entity_id
+            for e in inv_graph.edges
+            if e.relationship in (RelationshipType.BENEFICIAL_OWNER, RelationshipType.SHAREHOLDER)
+            and entity_lookup.get(e.from_entity_id) is not None
+            and entity_lookup[e.from_entity_id].entity_type in (EntityType.COMPANY, EntityType.TRUST)
+            and entity_lookup.get(e.to_entity_id) is not None
+            and entity_lookup[e.to_entity_id].entity_type == EntityType.INDIVIDUAL
+        }
+
         ubos = [
-            node for node in inv_graph.nodes
-            if node.entity_type == EntityType.INDIVIDUAL and node.id != seed_entity.id
+            entity_lookup[nid]
+            for nid in active_controllers
+            if nid not in corp_controlled and nid != seed_entity.id
         ]
 
-        # 6. Determine Evidence Grade
+        # 6. Determine Evidence Grade — per-path grading for seed → UBO paths
+        # FIX: only degrade to HYPOTHESIS if a path-critical edge is uncited;
+        # peripheral edges (non-UBO paths) are separately flagged, not escalated globally.
+        seed_to_ubo_edges: Set[Tuple[str, str]] = set()
+        for ubo in ubos:
+            try:
+                paths = list(nx.all_simple_paths(nx_graph, source=seed_entity.id, target=ubo.id))
+                for path in paths:
+                    for i in range(len(path) - 1):
+                        seed_to_ubo_edges.add((path[i], path[i + 1]))
+            except (nx.NetworkXError, nx.NodeNotFound):
+                pass
+
         overall_grade = EvidenceGrade.EVIDENCE
         for edge in inv_graph.edges:
-            if edge.evidence_grade != EvidenceGrade.EVIDENCE:
+            edge_pair = (edge.from_entity_id, edge.to_entity_id)
+            # Only critical-path edges affect the overall grade
+            if edge_pair in seed_to_ubo_edges and edge.evidence_grade != EvidenceGrade.EVIDENCE:
                 overall_grade = EvidenceGrade.HYPOTHESIS
                 break
 
@@ -146,5 +267,5 @@ class OrchestratorAgent:
             risk_flags=risk_flags,
             ultimate_beneficial_owners=ubos,
             evidence_grade=overall_grade,
-            audit_log_id=f"audit_{investigation_id}"
+            audit_log_id=f"audit_{investigation_id}",
         )

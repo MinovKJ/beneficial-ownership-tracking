@@ -1,93 +1,222 @@
 from typing import List, Dict, Any, Optional
 import uuid
+import logging
+import httpx
+
 from src.core.models import Entity, EntityType, OwnershipEdge, RelationshipType, Citation, EvidenceGrade
 from src.agents.guardrails import GuardrailMonitor
+from src.config import settings
+
+logger = logging.getLogger(__name__)
+
 
 class RegistryCrawlerAgent:
-    """Queries corporate registries to retrieve corporate profile and ownership connections."""
+    """
+    Queries corporate registries to retrieve corporate profile and ownership connections.
+    Supports live querying against UK Companies House when configured with an API key,
+    with built-in fallback to local canonical test registries for offline/deterministic analysis.
+    """
+
+    COMPANIES_HOUSE_BASE = "https://api.company-information.service.gov.uk"
 
     def __init__(self, guardrail_monitor: Optional[GuardrailMonitor] = None):
         self.guardrail = guardrail_monitor or GuardrailMonitor()
-        # In-memory mock database of registry filings for deterministic testing & offline evaluation
         self._mock_registry_data = self._init_mock_data()
+
+    def _safe_text(self, value: Optional[str], field_label: str = "field") -> str:
+        if not value:
+            return ""
+        clean, _ = self.guardrail.sanitize_text(value)
+        return clean
 
     def search_entity(self, name: str, jurisdiction: Optional[str] = None) -> List[Entity]:
         """Searches for an entity by name and optional jurisdiction."""
         clean_name, _ = self.guardrail.sanitize_text(name)
-        results = []
         normalized_query = clean_name.lower().strip()
+        results: List[Entity] = []
 
+        # 1. Check live UK Companies House if API key is provided and jurisdiction matches (or unspecified)
+        if settings.companies_house_api_key and (not jurisdiction or jurisdiction.upper() in ("GB", "UK")):
+            live_results = self._search_companies_house_live(clean_name)
+            results.extend(live_results)
+
+        # 2. Check mock / offline dataset
         for entity_id, data in self._mock_registry_data.items():
-            if normalized_query in data["name"].lower() or any(normalized_query in a.lower() for a in data.get("aliases", [])):
+            if normalized_query in data["name"].lower() or any(
+                normalized_query in a.lower() for a in data.get("aliases", [])
+            ):
                 if not jurisdiction or jurisdiction.upper() == data.get("jurisdiction", "").upper():
-                    results.append(Entity(
-                        id=entity_id,
-                        name=data["name"],
-                        entity_type=data["entity_type"],
-                        jurisdiction=data.get("jurisdiction"),
-                        registration_number=data.get("registration_number"),
-                        address=data.get("address"),
-                        aliases=data.get("aliases", []),
-                        metadata=data.get("metadata", {})
-                    ))
+                    results.append(self._build_entity(entity_id, data))
+
         return results
 
     def get_entity_by_id(self, entity_id: str) -> Optional[Entity]:
         """Fetches an entity record directly by its unique registry ID."""
+        # Check mock data
         data = self._mock_registry_data.get(entity_id)
-        if not data:
-            return None
-        return Entity(
-            id=entity_id,
-            name=data["name"],
-            entity_type=data["entity_type"],
-            jurisdiction=data.get("jurisdiction"),
-            registration_number=data.get("registration_number"),
-            address=data.get("address"),
-            aliases=data.get("aliases", []),
-            metadata=data.get("metadata", {})
-        )
+        if data:
+            return self._build_entity(entity_id, data)
+
+        # Check live Companies House if entity_id is a UK registration number
+        if settings.companies_house_api_key and entity_id.startswith("uk_"):
+            comp_num = entity_id.replace("uk_", "")
+            return self._fetch_company_profile_live(comp_num)
+
+        return None
 
     def fetch_ownership_links(self, entity_id: str) -> List[OwnershipEdge]:
         """Fetches all declared shareholders, directors, and beneficial owners for an entity."""
-        edges = []
+        edges: List[OwnershipEdge] = []
+
+        # 1. Live UK Companies House PSC query
+        if settings.companies_house_api_key and entity_id.startswith("uk_"):
+            comp_num = entity_id.replace("uk_", "")
+            edges.extend(self._fetch_companies_house_pscs_live(comp_num, entity_id))
+
+        # 2. Mock / offline dataset links
         data = self._mock_registry_data.get(entity_id)
-        if not data:
-            return edges
+        if data:
+            for link in data.get("links", []):
+                sanitized_field, _ = self.guardrail.sanitize_text(link.get("field", "registry_filing"))
+                sanitized_source, _ = self.guardrail.sanitize_text(link.get("source", "Corporate Registry"))
+                sanitized_url = self._safe_text(link.get("url"), "url")
+                sanitized_doc_ref = self._safe_text(link.get("document_reference"), "document_reference")
 
-        for link in data.get("links", []):
-            sanitized_field, injection_flag = self.guardrail.sanitize_text(link.get("field", "registry_filing"))
-            
-            citation = Citation(
-                source=link.get("source", "Corporate Registry"),
-                url=link.get("url"),
-                field=sanitized_field,
-                document_reference=link.get("document_reference")
-            )
-            
-            edge = OwnershipEdge(
-                from_entity_id=link["controller_id"],
-                to_entity_id=entity_id,
-                relationship=link["relationship"],
-                ownership_percentage=link.get("percentage"),
-                confidence=link.get("confidence", 0.95),
-                citation=citation,
-                evidence_grade=EvidenceGrade.EVIDENCE
-            )
+                citation = Citation(
+                    source=sanitized_source,
+                    url=sanitized_url or None,
+                    field=sanitized_field,
+                    document_reference=sanitized_doc_ref or None,
+                )
 
-            # Pass through guardrail verification
-            validated_edge = self.guardrail.validate_edge(edge)
-            edges.append(validated_edge)
+                edge = OwnershipEdge(
+                    from_entity_id=link["controller_id"],
+                    to_entity_id=entity_id,
+                    relationship=link["relationship"],
+                    ownership_percentage=link.get("percentage"),
+                    confidence=link.get("confidence", 0.95),
+                    citation=citation,
+                    evidence_grade=EvidenceGrade.EVIDENCE,
+                )
+
+                validated_edge = self.guardrail.validate_edge(edge)
+                edges.append(validated_edge)
 
         return edges
 
+    # ------------------------------------------------------------------
+    # Live UK Companies House Connectors
+    # ------------------------------------------------------------------
+
+    def _search_companies_house_live(self, query: str) -> List[Entity]:
+        try:
+            auth = (settings.companies_house_api_key, "")
+            with httpx.Client(base_url=self.COMPANIES_HOUSE_BASE, auth=auth, timeout=5.0) as client:
+                res = client.get("/search/companies", params={"q": query, "items_per_page": 5})
+                if res.status_code != 200:
+                    return []
+                items = res.json().get("items", [])
+                results = []
+                for item in items:
+                    comp_num = item.get("company_number")
+                    addr_dict = item.get("address", {})
+                    addr_str = ", ".join(v for v in addr_dict.values() if isinstance(v, str))
+                    results.append(
+                        Entity(
+                            id=f"uk_{comp_num}",
+                            name=self._safe_text(item.get("title", "")),
+                            entity_type=EntityType.COMPANY,
+                            jurisdiction="GB",
+                            registration_number=comp_num,
+                            address=self._safe_text(addr_str) or None,
+                            metadata={"status": item.get("company_status")},
+                        )
+                    )
+                return results
+        except Exception as e:
+            logger.warning("Companies House search query failed: %s", e)
+            return []
+
+    def _fetch_company_profile_live(self, comp_num: str) -> Optional[Entity]:
+        try:
+            auth = (settings.companies_house_api_key, "")
+            with httpx.Client(base_url=self.COMPANIES_HOUSE_BASE, auth=auth, timeout=5.0) as client:
+                res = client.get(f"/company/{comp_num}")
+                if res.status_code != 200:
+                    return None
+                data = res.json()
+                addr_dict = data.get("registered_office_address", {})
+                addr_str = ", ".join(v for v in addr_dict.values() if isinstance(v, str))
+                return Entity(
+                    id=f"uk_{comp_num}",
+                    name=self._safe_text(data.get("company_name", "")),
+                    entity_type=EntityType.COMPANY,
+                    jurisdiction="GB",
+                    registration_number=comp_num,
+                    address=self._safe_text(addr_str) or None,
+                    metadata={"company_status": data.get("company_status")},
+                )
+        except Exception as e:
+            logger.warning("Companies House profile fetch failed: %s", e)
+            return None
+
+    def _fetch_companies_house_pscs_live(self, comp_num: str, entity_id: str) -> List[OwnershipEdge]:
+        try:
+            auth = (settings.companies_house_api_key, "")
+            with httpx.Client(base_url=self.COMPANIES_HOUSE_BASE, auth=auth, timeout=5.0) as client:
+                res = client.get(f"/company/{comp_num}/persons-with-significant-control")
+                if res.status_code != 200:
+                    return []
+                items = res.json().get("items", [])
+                edges = []
+                for psc in items:
+                    name = psc.get("name", "Unknown PSC")
+                    kind = psc.get("kind", "")
+                    psc_id = f"psc_{psc.get('etag', uuid.uuid4().hex[:8])}"
+
+                    citation = Citation(
+                        source="UK Companies House PSC Register",
+                        url=f"https://find-and-update.company-information.service.gov.uk/company/{comp_num}/persons-with-significant-control",
+                        field="natures_of_control",
+                        document_reference=psc.get("etag"),
+                    )
+
+                    edge = OwnershipEdge(
+                        from_entity_id=psc_id,
+                        to_entity_id=entity_id,
+                        relationship=RelationshipType.BENEFICIAL_OWNER if "individual" in kind else RelationshipType.SHAREHOLDER,
+                        confidence=0.98,
+                        citation=citation,
+                        evidence_grade=EvidenceGrade.EVIDENCE,
+                    )
+                    edges.append(self.guardrail.validate_edge(edge))
+                return edges
+        except Exception as e:
+            logger.warning("Companies House PSC query failed: %s", e)
+            return []
+
+    # ------------------------------------------------------------------
+    # Canonical Mock Registry Datasets
+    # ------------------------------------------------------------------
+
+    def _build_entity(self, entity_id: str, data: Dict[str, Any]) -> Entity:
+        return Entity(
+            id=entity_id,
+            name=self._safe_text(data["name"], "name") or data["name"],
+            entity_type=data["entity_type"],
+            jurisdiction=data.get("jurisdiction"),
+            registration_number=data.get("registration_number"),
+            address=self._safe_text(data.get("address"), "address") or None,
+            aliases=[self._safe_text(a, "alias") for a in data.get("aliases", [])],
+            metadata=data.get("metadata", {}),
+        )
+
     def _init_mock_data(self) -> Dict[str, Any]:
-        """Initializes canonical mock datasets mimicking complex offshore shell structures (e.g. Panama Papers)."""
         return {
             "comp_brockville_bvi": {
                 "name": "Brockville Corporation Ltd",
                 "entity_type": EntityType.COMPANY,
-                "jurisdiction": "VG",  # British Virgin Islands
+                "jurisdiction": "VG",
                 "registration_number": "BVI-1049281",
                 "address": "PO Box 146, Road Town, Tortola, British Virgin Islands",
                 "aliases": ["Brockville Corp BVI", "Brockville Holdings"],
@@ -99,7 +228,7 @@ class RegistryCrawlerAgent:
                         "source": "BVI Financial Services Commission",
                         "url": "https://bvifsc.vg/registry/1049281",
                         "field": "register_of_directors",
-                        "document_reference": "DIR-2021-08-01"
+                        "document_reference": "DIR-2021-08-01",
                     },
                     {
                         "controller_id": "person_johan_smyth",
@@ -108,35 +237,34 @@ class RegistryCrawlerAgent:
                         "source": "ICIJ Offshore Leaks - Panama Papers",
                         "url": "https://offshoreleaks.icij.org/nodes/1049281",
                         "field": "beneficial_owner_disclosure",
-                        "document_reference": "PAN-LEAK-99214"
-                    }
-                ]
+                        "document_reference": "PAN-LEAK-99214",
+                    },
+                    {
+                        "controller_id": "comp_apex_holdings_mt",
+                        "relationship": RelationshipType.SHAREHOLDER,
+                        "percentage": 49.0,
+                        "source": "BVI Financial Services Commission",
+                        "url": "https://bvifsc.vg/registry/1049281",
+                        "field": "register_of_members",
+                        "document_reference": "SHR-2023-01-15",
+                    },
+                ],
             },
             "comp_nominee_services_ltd": {
                 "name": "Global Nominee Services Ltd",
                 "entity_type": EntityType.COMPANY,
-                "jurisdiction": "CY",  # Cyprus
+                "jurisdiction": "CY",
                 "registration_number": "HE-49201",
                 "address": "12 Esperidon Street, Nicosia, Cyprus",
-                "metadata": {"corporate_director_count": 842},  # Indicative of nominee factory
-                "links": []
+                "metadata": {"corporate_director_count": 842},
+                "links": [],
             },
             "person_johan_smyth": {
                 "name": "Johan A. Smyth",
                 "entity_type": EntityType.INDIVIDUAL,
                 "jurisdiction": "GB",
                 "aliases": ["John A. Smith", "J. A. Smyth", "Johann Smyth"],
-                "links": [
-                    {
-                        "controller_id": "comp_apex_holdings_mt",
-                        "relationship": RelationshipType.SHAREHOLDER,
-                        "percentage": 49.0,
-                        "source": "Malta Business Registry",
-                        "url": "https://registry.mbr.mt/company/C89211",
-                        "field": "shareholder_register",
-                        "document_reference": "SHR-2022-04-12"
-                    }
-                ]
+                "links": [],
             },
             "comp_apex_holdings_mt": {
                 "name": "Apex Holdings Malta Ltd",
@@ -146,15 +274,23 @@ class RegistryCrawlerAgent:
                 "address": "Palazzo Marina, Valletta, Malta",
                 "links": [
                     {
-                        # Creates an intentional circular loop back to Brockville for topology risk testing
+                        "controller_id": "person_johan_smyth",
+                        "relationship": RelationshipType.SHAREHOLDER,
+                        "percentage": 49.0,
+                        "source": "Malta Business Registry",
+                        "url": "https://registry.mbr.mt/company/C89211",
+                        "field": "shareholder_register",
+                        "document_reference": "SHR-2022-04-12",
+                    },
+                    {
                         "controller_id": "comp_brockville_bvi",
                         "relationship": RelationshipType.SHAREHOLDER,
                         "percentage": 51.0,
                         "source": "Malta Business Registry",
                         "url": "https://registry.mbr.mt/company/C89211",
                         "field": "shareholding_breakdown",
-                        "document_reference": "SHR-2022-04-12"
-                    }
-                ]
-            }
+                        "document_reference": "SHR-2022-04-12",
+                    },
+                ],
+            },
         }

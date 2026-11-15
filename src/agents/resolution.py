@@ -1,75 +1,185 @@
 import difflib
+import logging
 import re
+import unicodedata
 from typing import List, Tuple, Optional
+
 from src.core.models import Entity
 
+logger = logging.getLogger(__name__)
+
+
 class EntityResolutionAgent:
-    """Reconciles disparate entity records across registries and transliterations."""
+    """
+    Reconciles disparate entity records across registries and transliterations.
+
+    Resolution strategy (layered, most-precise first):
+      1. Exact match after normalization
+      2. Token-set overlap (order-insensitive name parts)
+      3. difflib SequenceMatcher (character-level similarity)
+
+    When google-genai is available and a GOOGLE_API_KEY is configured, an
+    optional fourth pass uses text-embedding-004 for semantic/multilingual
+    matching — covering Arabic, Cyrillic, CJK, and other transliteration cases
+    that string similarity cannot handle. Falls back to string-only silently.
+    """
+
+    CORPORATE_SUFFIXES = [
+        r"\bltd\b", r"\blimited\b", r"\binc\b", r"\bincorporated\b",
+        r"\bcorp\b", r"\bcorporation\b", r"\bsa\b", r"\bllc\b",
+        r"\bgmbh\b", r"\bplc\b", r"\bco\b", r"\bcompany\b",
+        r"\bbv\b", r"\bnv\b", r"\bag\b", r"\bsrl\b", r"\bspa\b",
+        r"\bsarl\b", r"\bab\b", r"\bask\b", r"\bpte\b",
+    ]
 
     def __init__(self, confidence_threshold: float = 0.85):
         self.confidence_threshold = confidence_threshold
+        self._embedding_client = None
+        self._init_embedding_client()
+
+    # ------------------------------------------------------------------
+    # Embedding client (optional — semantic/multilingual matching)
+    # ------------------------------------------------------------------
+
+    def _init_embedding_client(self) -> None:
+        """
+        Attempts to initialise a Google GenAI client for text-embedding-004.
+        Fails silently so the agent works offline / without credentials.
+        """
+        try:
+            from src.config import settings
+            if not settings.google_api_key:
+                return
+            from google import genai  # type: ignore
+            self._embedding_client = genai.Client(api_key=settings.google_api_key)
+            logger.info("EntityResolutionAgent: semantic embedding client initialised (text-embedding-004).")
+        except Exception as exc:
+            logger.debug("EntityResolutionAgent: semantic embeddings unavailable (%s). Using string similarity only.", exc)
+
+    def _get_embedding(self, text: str) -> Optional[List[float]]:
+        """Returns a text-embedding-004 vector for the given text, or None on failure."""
+        if not self._embedding_client:
+            return None
+        try:
+            from google.genai import types as genai_types  # type: ignore
+            response = self._embedding_client.models.embed_content(
+                model="text-embedding-004",
+                content=text,
+                config=genai_types.EmbedContentConfig(task_type="SEMANTIC_SIMILARITY"),
+            )
+            return response.embeddings[0].values
+        except Exception as exc:
+            logger.debug("Embedding call failed for '%s': %s", text, exc)
+            return None
+
+    @staticmethod
+    def _cosine_similarity(vec_a: List[float], vec_b: List[float]) -> float:
+        """Fast cosine similarity between two equal-length float vectors."""
+        dot = sum(a * b for a, b in zip(vec_a, vec_b))
+        norm_a = sum(a * a for a in vec_a) ** 0.5
+        norm_b = sum(b * b for b in vec_b) ** 0.5
+        if norm_a == 0 or norm_b == 0:
+            return 0.0
+        return dot / (norm_a * norm_b)
+
+    # ------------------------------------------------------------------
+    # Text normalisation
+    # ------------------------------------------------------------------
 
     def normalize_name(self, name: str) -> str:
-        """Normalizes entity names by stripping corporate suffixes, punctuation, and casing."""
+        """
+        Normalises entity names:
+          - Unicode NFC normalisation (handles composed/decomposed chars)
+          - Strip corporate legal suffixes
+          - Remove punctuation, collapse whitespace, lowercase
+        """
+        # Unicode normalisation — important for multilingual names
+        name = unicodedata.normalize("NFC", name)
         name = name.lower().strip()
-        # Remove standard corporate legal designations
-        suffixes = [
-            r"\bltd\b", r"\blimited\b", r"\binc\b", r"\bincorporated\b",
-            r"\bcorp\b", r"\bcorporation\b", r"\bsa\b", r"\bllc\b",
-            r"\bgmbh\b", r"\bplc\b", r"\bco\b", r"\bcompany\b"
-        ]
-        for s in suffixes:
-            name = re.sub(s, "", name, flags=re.IGNORECASE)
-        # Strip extraneous punctuation and whitespace
+
+        for suffix_pattern in self.CORPORATE_SUFFIXES:
+            name = re.sub(suffix_pattern, "", name, flags=re.IGNORECASE)
+
         name = re.sub(r"[^\w\s]", "", name)
         return " ".join(name.split())
 
+    # ------------------------------------------------------------------
+    # Similarity computation
+    # ------------------------------------------------------------------
+
     def compute_similarity(self, name_a: str, name_b: str) -> float:
-        """Computes normalized string similarity metric between two names."""
+        """
+        Computes a normalised similarity score [0.0–1.0] between two entity names.
+        Uses string-based metrics; call match_canonical() for embedding support.
+        """
         norm_a = self.normalize_name(name_a)
         norm_b = self.normalize_name(name_b)
 
         if not norm_a or not norm_b:
             return 0.0
 
-        # Exact match after normalization
+        # Pass 1: exact match after normalization
         if norm_a == norm_b:
             return 1.0
 
-        # Token set ratio / sequence matcher
-        seq = difflib.SequenceMatcher(None, norm_a, norm_b)
-        base_ratio = seq.ratio()
-
-        # Token order insensitivity check (e.g. "Smith, John A." vs "John A. Smith")
+        # Pass 2: token-set overlap (order-insensitive — handles "Smith, John A." vs "John A. Smith")
         tokens_a = set(norm_a.split())
         tokens_b = set(norm_b.split())
         if tokens_a and tokens_b:
-            overlap = len(tokens_a.intersection(tokens_b)) / max(len(tokens_a), len(tokens_b))
-            return max(base_ratio, overlap)
+            token_overlap = len(tokens_a & tokens_b) / max(len(tokens_a), len(tokens_b))
+        else:
+            token_overlap = 0.0
 
-        return base_ratio
+        # Pass 3: character-level sequence similarity
+        seq_ratio = difflib.SequenceMatcher(None, norm_a, norm_b).ratio()
 
-    def match_canonical(self, candidate_name: str, existing_entities: List[Entity]) -> Tuple[Optional[Entity], float]:
+        return max(seq_ratio, token_overlap)
+
+    # ------------------------------------------------------------------
+    # Canonical matching
+    # ------------------------------------------------------------------
+
+    def match_canonical(
+        self,
+        candidate_name: str,
+        existing_entities: List[Entity],
+    ) -> Tuple[Optional[Entity], float]:
         """
-        Compares candidate name against existing canonical entities and their aliases.
-        Returns: (matching_entity, confidence_score) if above threshold, else (None, 0.0).
+        Compares a candidate name against existing canonical entities and their aliases.
+
+        Steps:
+          1. String-similarity pass over all entities and aliases.
+          2. If the best string score is below threshold AND an embedding client
+             is available, run a semantic embedding pass for multilingual coverage.
+
+        Returns: (matching_entity, confidence_score) if above threshold, else (None, best_score).
         """
         best_match: Optional[Entity] = None
         highest_score = 0.0
 
         for entity in existing_entities:
-            # Check canonical name
-            score = self.compute_similarity(candidate_name, entity.name)
-            if score > highest_score:
-                highest_score = score
-                best_match = entity
-
-            # Check known aliases
-            for alias in entity.aliases:
-                alias_score = self.compute_similarity(candidate_name, alias)
-                if alias_score > highest_score:
-                    highest_score = alias_score
+            for name_to_check in [entity.name] + list(entity.aliases):
+                score = self.compute_similarity(candidate_name, name_to_check)
+                if score > highest_score:
+                    highest_score = score
                     best_match = entity
+
+        # String similarity matched — return early
+        if highest_score >= self.confidence_threshold:
+            return best_match, highest_score
+
+        # Semantic embedding pass for multilingual / transliteration cases
+        if self._embedding_client and existing_entities:
+            candidate_vec = self._get_embedding(candidate_name)
+            if candidate_vec:
+                for entity in existing_entities:
+                    for name_to_check in [entity.name] + list(entity.aliases):
+                        entity_vec = self._get_embedding(name_to_check)
+                        if entity_vec:
+                            sem_score = self._cosine_similarity(candidate_vec, entity_vec)
+                            if sem_score > highest_score:
+                                highest_score = sem_score
+                                best_match = entity
 
         if highest_score >= self.confidence_threshold:
             return best_match, highest_score

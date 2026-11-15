@@ -1,23 +1,35 @@
-import os
-from pydantic_settings import BaseSettings
 from typing import Optional
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
 
 class Settings(BaseSettings):
-    google_api_key: Optional[str] = os.getenv("GOOGLE_API_KEY", "")
-    gcp_project_id: Optional[str] = os.getenv("GCP_PROJECT_ID", "")
-    gcp_region: str = os.getenv("GCP_REGION", "us-central1")
-    
-    opencorporates_api_key: Optional[str] = os.getenv("OPENCORPORATES_API_KEY", "")
-    companies_house_api_key: Optional[str] = os.getenv("COMPANIES_HOUSE_API_KEY", "")
-    opensanctions_api_key: Optional[str] = os.getenv("OPENSANCTIONS_API_KEY", "")
-    
+    """
+    Application configuration loaded from environment variables or .env file.
+    """
+
+    # Google Cloud & Gemini
+    google_api_key: Optional[str] = None
+    gcp_project_id: Optional[str] = None
+    gcp_region: str = "us-central1"
+
+    # Registry API Keys (optional for live connectors)
+    opencorporates_api_key: Optional[str] = None
+    companies_house_api_key: Optional[str] = None
+    opensanctions_api_key: Optional[str] = None
+
+    # API security
+    api_secret_key: Optional[str] = None
+
+    # CORS
+    cors_allowed_origins: Optional[str] = None
+
+    # Server
     api_host: str = "0.0.0.0"
     api_port: int = 8000
     environment: str = "development"
     log_level: str = "INFO"
 
-    class Config:
-        env_file = ".env"
-        extra = "ignore"
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
 
 settings = Settings()

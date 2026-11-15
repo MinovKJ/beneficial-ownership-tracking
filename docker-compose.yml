@@ -1,0 +1,21 @@
+version: '3.8'
+
+services:
+  beneficial-ownership-api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "8000:8000"
+    environment:
+      - API_HOST=0.0.0.0
+      - API_PORT=8000
+      - ENVIRONMENT=production
+      - LOG_LEVEL=INFO
+    volumes:
+      - data-volume:/app/data
+    restart: unless-stopped
+
+volumes:
+  data-volume:
+

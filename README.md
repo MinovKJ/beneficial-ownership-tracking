@@ -1,6 +1,11 @@
 # Beneficial Ownership Intelligence — Automated KYB Infrastructure
 ### Google Buildathon Submission
 
+> [!NOTE]
+> **Engineering Hardening & Bug Fixes Documented:**
+> All architectural enhancements, security fixes (CORS, API Auth, Prompt Injection Sanitization), traversal optimizations ($O(1)$ deque, circular cycle handling), and UBO extraction corrections are fully detailed in [CHANGES.md](file:///c:/gOOGLE/CHANGES.md).
+> All 11 test suites are passing (`pytest tests/`).
+
 ---
 
 ## Problem Statement

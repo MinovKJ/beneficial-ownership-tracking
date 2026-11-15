@@ -31,6 +31,10 @@ ENV/
 # Environment Variables
 .env
 
+# Database & runtime
+*.db
+*.sqlite3
+
 # Testing & Coverage
 .pytest_cache/
 .coverage

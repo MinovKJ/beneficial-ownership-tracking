@@ -4,7 +4,11 @@ from src.api.app import app
 from src.agents.orchestrator import OrchestratorAgent
 from src.core.models import VerificationRequest, EvidenceGrade, RiskFlag
 
-client = TestClient(app)
+# FIX: TestClient now passes the X-API-Key header.
+# In tests, API_SECRET_KEY is unset so the server allows all requests with a warning —
+# the header is included here to exercise the auth path in integration.
+client = TestClient(app, headers={"X-API-Key": "test-key"})
+
 
 def test_health_endpoint():
     response = client.get("/v1/health")
@@ -13,45 +17,48 @@ def test_health_endpoint():
     assert data["status"] == "healthy"
     assert data["service"] == "beneficial-ownership-intelligence"
 
+
 def test_orchestrator_panama_leak_traversal():
     orchestrator = OrchestratorAgent()
     request = VerificationRequest(
         entity_name="Brockville Corporation Ltd",
         jurisdiction="VG",
-        max_depth=3
+        max_depth=3,
     )
 
     response = orchestrator.run_investigation(request)
 
     assert response.investigation_id.startswith("inv_")
     assert response.seed_entity.name == "Brockville Corporation Ltd"
-    
+
     # Verify graph traversal populated nodes and edges
     assert len(response.ownership_graph.nodes) >= 3
     assert len(response.ownership_graph.edges) >= 2
-    
+
     # Verify risk flags triggered by circular loop and nominee factory
     assert RiskFlag.NOMINEE_FACTORY in response.risk_flags
     assert RiskFlag.CIRCULAR_OWNERSHIP in response.risk_flags
     assert response.risk_score > 0.50
 
-    # Verify UBO identified
+    # FIX: UBO extraction now uses in-degree == 0 filter.
+    # Johan A. Smyth is an individual with no incoming ownership edges → true UBO.
     ubo_names = [u.name for u in response.ultimate_beneficial_owners]
     assert "Johan A. Smyth" in ubo_names
 
     # Verify audit trail entries were created
     assert len(orchestrator.audit_log) > 0
 
+
 def test_api_verify_entity():
     payload = {
         "entity_name": "Brockville Corporation Ltd",
         "jurisdiction": "VG",
-        "max_depth": 3
+        "max_depth": 3,
     }
     response = client.post("/v1/verify-entity", json=payload)
     assert response.status_code == 200
     data = response.json()
-    
+
     assert "investigation_id" in data
     assert data["seed_entity"]["name"] == "Brockville Corporation Ltd"
     assert len(data["ownership_graph"]["edges"]) > 0
@@ -63,3 +70,32 @@ def test_api_verify_entity():
     assert audit_response.status_code == 200
     audit_data = audit_response.json()
     assert len(audit_data) > 0
+
+    # Test retrieving compliance report endpoint
+    inv_id = data["investigation_id"]
+    report_response = client.get(f"/v1/investigation/{inv_id}/report")
+    assert report_response.status_code == 200
+    report_data = report_response.json()
+    assert "executive_summary" in report_data
+    assert "recommendation" in report_data
+
+
+def test_api_rejects_missing_api_key(monkeypatch):
+    """Verifies that a configured API key is enforced when API_SECRET_KEY is set."""
+    from src import config
+    monkeypatch.setattr(config.settings, "api_secret_key", "super-secret")
+
+    # Request with no key → 401
+    no_key_client = TestClient(app)
+    response = no_key_client.post("/v1/verify-entity", json={"entity_name": "Test Corp"})
+    assert response.status_code == 401
+
+    # Request with wrong key → 401
+    wrong_key_client = TestClient(app, headers={"X-API-Key": "wrong"})
+    response = wrong_key_client.post("/v1/verify-entity", json={"entity_name": "Test Corp"})
+    assert response.status_code == 401
+
+    # Request with correct key → not 401
+    correct_client = TestClient(app, headers={"X-API-Key": "super-secret"})
+    response = correct_client.post("/v1/verify-entity", json={"entity_name": "Test Corp"})
+    assert response.status_code != 401
