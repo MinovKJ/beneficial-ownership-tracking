@@ -1,0 +1,85 @@
+from datetime import datetime, timezone
+from enum import Enum
+from typing import List, Optional, Dict, Any
+from pydantic import BaseModel, Field
+
+class EntityType(str, Enum):
+    INDIVIDUAL = "individual"
+    COMPANY = "company"
+    TRUST = "trust"
+    UNKNOWN = "unknown"
+
+class RelationshipType(str, Enum):
+    BENEFICIAL_OWNER = "beneficial_owner"
+    SHAREHOLDER = "shareholder"
+    DIRECTOR = "director"
+    NOMINEE = "nominee"
+    SUBSIDIARY = "subsidiary"
+    AFFILIATE = "affiliate"
+
+class EvidenceGrade(str, Enum):
+    EVIDENCE = "EVIDENCE"
+    HYPOTHESIS = "HYPOTHESIS"
+    UNVERIFIED = "UNVERIFIED"
+
+class RiskFlag(str, Enum):
+    CIRCULAR_OWNERSHIP = "circular_ownership"
+    NOMINEE_FACTORY = "nominee_factory"
+    MASS_REGISTERED_ADDRESS = "mass_registered_address"
+    HIGH_RISK_JURISDICTION = "high_risk_jurisdiction"
+    SANCTIONS_MATCH = "sanctions_match"
+    PROMPT_INJECTION_DETECTED = "prompt_injection_detected"
+
+class Citation(BaseModel):
+    source: str = Field(..., description="Name of the corporate registry or data source")
+    url: Optional[str] = Field(None, description="Direct URL or API endpoint for the source record")
+    retrieved_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+    field: str = Field(..., description="Registry field or record from which the relationship was extracted")
+    document_reference: Optional[str] = Field(None, description="Official registry document filing ID")
+
+class Entity(BaseModel):
+    id: str = Field(..., description="Unique canonical entity identifier")
+    name: str = Field(..., description="Canonical entity name")
+    entity_type: EntityType = Field(default=EntityType.UNKNOWN)
+    jurisdiction: Optional[str] = Field(None, description="Jurisdiction of incorporation or residency")
+    registration_number: Optional[str] = Field(None, description="Official registry registration number")
+    address: Optional[str] = Field(None, description="Registered legal address")
+    aliases: List[str] = Field(default_factory=list, description="Known transliterations or name variations")
+    metadata: Dict[str, Any] = Field(default_factory=dict)
+
+class OwnershipEdge(BaseModel):
+    from_entity_id: str = Field(..., description="Source entity ID (parent/controller)")
+    to_entity_id: str = Field(..., description="Target entity ID (subsidiary/controlled entity)")
+    relationship: RelationshipType = Field(...)
+    ownership_percentage: Optional[float] = Field(None, ge=0.0, le=100.0)
+    confidence: float = Field(default=1.0, ge=0.0, le=1.0)
+    citation: Optional[Citation] = Field(None, description="Citation grounding this specific link")
+    evidence_grade: EvidenceGrade = Field(default=EvidenceGrade.EVIDENCE)
+
+class InvestigationGraph(BaseModel):
+    investigation_id: str
+    seed_entity_id: str
+    nodes: List[Entity] = Field(default_factory=list)
+    edges: List[OwnershipEdge] = Field(default_factory=list)
+
+class AuditEntry(BaseModel):
+    timestamp: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+    agent: str
+    action: str
+    details: Dict[str, Any] = Field(default_factory=dict)
+
+class VerificationRequest(BaseModel):
+    entity_name: str = Field(..., min_length=1, description="Company or person name to investigate")
+    jurisdiction: Optional[str] = Field(None, description="Optional ISO jurisdiction code")
+    registration_number: Optional[str] = Field(None, description="Official company registration number")
+    max_depth: int = Field(default=3, ge=1, le=8, description="Maximum traversal depth")
+
+class VerificationResponse(BaseModel):
+    investigation_id: str
+    seed_entity: Entity
+    ownership_graph: InvestigationGraph
+    risk_score: float = Field(..., ge=0.0, le=1.0)
+    risk_flags: List[RiskFlag] = Field(default_factory=list)
+    ultimate_beneficial_owners: List[Entity] = Field(default_factory=list)
+    evidence_grade: EvidenceGrade
+    audit_log_id: str
