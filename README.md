@@ -1,78 +1,113 @@
-# Beneficial Ownership Tracking via Agentic AI
+# Beneficial Ownership Intelligence — Automated KYB Infrastructure
 ### Google Buildathon Submission
 
 ---
 
 ## Problem Statement
 
-Financial crime costs the global economy an estimated $3.1 trillion annually (UNODC). A primary enabler is the deliberate opacity of corporate ownership. A beneficial owner can conceal their identity behind multiple layers of shell companies, nominee directors, offshore trusts, and jurisdictions with structurally weak or inaccessible registries.
+Verifying who actually controls a business — its ultimate beneficial owner — is a legal requirement for every fintech, bank, and regulated financial institution onboarding a corporate customer. It is also one of the most expensive, slow, and error-prone steps in that process.
 
-Investigators at agencies such as FinCEN, the FATF, and national Financial Intelligence Units (FIUs) must trace these ownership chains manually — across inconsistent registries, in multiple languages — a process that routinely takes months per case. The Corporate Transparency Act (CTA), effective January 2024, and FATF Recommendations 24 and 25 have tightened global disclosure standards, yet the underlying data remains deeply fragmented. No unified investigative query system exists that can traverse it reliably or produce findings that meet evidentiary standards.
+Today, a single KYB (Know Your Business) check that involves a layered corporate structure — shell companies, nominee directors, trusts, cross-border holdings — takes a human analyst between 3 and 10 days and costs $40 to $150 per entity. For fintechs processing thousands of business onboardings per month, this is their primary operational bottleneck. Many either delay onboarding, offshore the work at scale, or accept the risk and skip depth checks entirely.
 
-Three compounding problems make this especially difficult:
+The underlying data exists. Corporate registries, sanctions lists, beneficial ownership databases, and leaked datasets collectively contain most of the information needed to trace ownership chains across jurisdictions. The problem is that this data is fragmented across hundreds of sources in different formats, languages, and access models — and no system can traverse it automatically, accurately, and in a way that produces auditable, citation-grounded output.
 
-- **Registry fragmentation:** Corporate registries differ in schema, language, access rules, update frequency, and depth of disclosure. Many offshore jurisdictions publish nothing, or publish records only in local languages with no machine-readable format.
-- **Fuzzy entity resolution:** The same individual may appear under different transliterations, name orderings, or abbreviations across jurisdictions. Correctly merging these records — without incorrectly conflating distinct individuals — is a core unsolved problem in this domain.
-- **Evidentiary integrity:** Investigative findings that lead to asset freezes, Suspicious Activity Reports, or prosecutorial referrals must meet strict attribution standards. Every asserted link must be traceable to a primary source. Current LLM-based systems cannot reliably enforce this constraint.
+Existing vendors — Refinitiv, Dun & Bradstreet, Sayari — serve large enterprise clients with static, pre-processed datasets. They do not perform live multi-hop traversal. They do not resolve entities across languages. They do not produce a traceable evidence chain. Mid-market fintechs and financial institutions cannot afford them, and even those that can find their depth insufficient for complex structures.
+
+The Corporate Transparency Act (2024) in the US, FATF Recommendations 24 and 25, and the EU Anti-Money Laundering Directive have all tightened beneficial ownership disclosure requirements. The compliance burden is growing by law. The tooling has not kept pace.
 
 ---
 
 ## Proposed Solution
 
-A multi-agent AI investigation pipeline that accepts a seed entity — a company name, registration number, or individual — and autonomously traverses corporate registries across jurisdictions to construct a verifiable ownership chain.
+An API-first beneficial ownership intelligence platform that accepts a seed entity — a company name, registration number, or individual — and returns a structured, citation-grounded ownership graph in seconds rather than days.
 
-The system maintains a persistent investigation graph in which every node is a canonicalised entity and every edge carries a mandatory citation to its primary source document. No relationship is asserted without a traceable reference. Findings are classified as either `EVIDENCE` (fully cited) or `HYPOTHESIS` (inferred but unverified), and only evidence-grade findings appear in the final investigation report.
+The system is built on a multi-agent AI pipeline that traverses corporate registries across jurisdictions, resolves entity identities across languages and name variants, detects high-risk structural patterns, and produces output where every asserted relationship links to its primary source document.
 
-Key capabilities:
+**Primary use cases:**
 
-- **Multi-hop registry traversal:** The agent queries a registry, identifies linked entities, follows them across jurisdictions, and repeats — without manual intervention.
-- **Multilingual entity resolution:** Semantic embeddings reconcile name variants across languages and transliterations, with confidence scoring on every merge decision.
-- **Structural risk detection:** Graph analytics identify high-risk ownership patterns such as circular structures, nominee factory topologies, and anomalous shared-address clusters.
-- **Prompt injection defence:** All ingested text from external registries and filings is sanitised before reaching any LLM context window, mitigating the documented risk of adversarial instruction injection via malicious corporate filings.
-- **Immutable audit log:** Every agent action — query issued, entity resolved, edge added, claim rejected — is written to an append-only log, providing the accountability record required by any investigative or regulatory oversight framework.
+- **Automated KYB for fintech onboarding:** Replace the manual analyst step with an API call. `POST /verify-entity` returns an ownership graph, risk score, and audit-ready citation trail.
+- **Vendor and third-party due diligence:** Mid-market companies with FCPA, UK Bribery Act, or EU Supply Chain Due Diligence obligations can run automated checks on their entire vendor list without a compliance team.
+- **Continuous monitoring:** Re-run checks automatically when ownership structures change, triggering alerts for compliance review.
+
+**What differentiates this from incumbents:**
+
+- Live, multi-hop traversal rather than static pre-processed data
+- Multilingual entity resolution across transliterations and name variants
+- Every output is citation-grounded — no assertion without a traceable primary source
+- Fully auditable action log per query, suitable for regulatory review
+- API-first architecture designed for integration into existing onboarding and compliance workflows
+
+**Business model:** Per-API-call pricing for high-volume KYB use cases; subscription tiers for continuous monitoring. No enterprise procurement required.
 
 ---
 
 ## Solution Architecture
 
-The system is built as a multi-agent pipeline using Google's Agent Development Kit (ADK). Each agent has a defined role, a bounded toolset, and operates within strict read-only constraints. Human escalation gates control any action that moves beyond information gathering.
+The platform is built as a multi-agent pipeline using Google's Agent Development Kit (ADK). Each agent has a defined role, a bounded toolset, and operates in read-only mode against external data sources. All outputs pass through a Guardrail Monitor before being written to the investigation graph or returned to the caller.
 
 ```
-Investigator Interface (Web UI / API)
+Client Application (API Consumer)
+        |
+        v
+API Gateway  [Cloud Run]
         |
         v
 Orchestrator Agent  [Gemini + ADK]
-  Task decomposition, loop control, escalation gates
+  Task decomposition, traversal loop control, escalation gates
         |
         |---- Registry Crawler Agent
-        |       Structured API queries: OpenCorporates, GLEIF,
-        |       UK Companies House, OpenSanctions, FinCEN BOI
+        |       Live queries: OpenCorporates, GLEIF, UK Companies House,
+        |       OpenSanctions, FinCEN BOI, EU Business Registers
         |
         |---- Entity Resolution Agent
-        |       Multilingual semantic matching
+        |       Multilingual semantic matching with confidence scoring
         |       Vertex AI Matching Engine + text-embedding-004
         |
         |---- Graph Memory Agent
-        |       Persistent ownership graph with citation enforcement
+        |       Persistent ownership graph, citation enforcement on every edge
         |       Cloud Spanner Graph
         |
         |---- Risk Scoring Agent
-        |       Structural pattern detection
+        |       Structural pattern detection: circular chains, nominee factories,
+        |       anomalous address clusters, synthetic identity signals
         |       BigQuery ML + graph motif heuristics
         |
         |---- Report Generator Agent
-        |       Citation-grounded evidence synthesis
-        |       Gemini structured output with JSON schema enforcement
+        |       Structured JSON output with inline citations
+        |       Gemini 1.5 Pro with JSON schema enforcement
         |
         |---- Guardrail Monitor  [cross-cutting]
                 Intercepts all LLM outputs before propagation
-                Claim-level citation verification + injection detection
+                Rejects ungrounded claims, detects prompt injection
 ```
 
-**Outputs:**
-- Structured investigation report (JSON + PDF) with inline citations
-- Visual ownership graph (Looker Studio / D3.js)
-- Full immutable audit log per investigation session
+**API Response Structure:**
+```json
+{
+  "seed_entity": "...",
+  "ownership_graph": {
+    "nodes": [...],
+    "edges": [
+      {
+        "from": "Entity A",
+        "to": "Entity B",
+        "relationship": "director",
+        "confidence": 0.94,
+        "citation": {
+          "source": "UK Companies House",
+          "url": "...",
+          "retrieved_at": "2026-11-15T19:00:00Z",
+          "field": "director_name"
+        }
+      }
+    ]
+  },
+  "risk_score": 0.78,
+  "risk_flags": ["nominee_factory", "circular_ownership"],
+  "evidence_grade": "SUPPORTED",
+  "audit_log_id": "..."
+}
+```
 
 **Data Sources:**
 
@@ -85,30 +120,42 @@ Orchestrator Agent  [Gemini + ADK]
 | UK Companies House | 5M+ UK entities with PSC beneficial owner records |
 | FinCEN BOI Database | US beneficial ownership reports under CTA (2024) |
 
+**Infrastructure:**
+
+| Layer | Technology |
+|---|---|
+| Agent framework | Google ADK |
+| Graph storage | Cloud Spanner Graph |
+| Analytics and ML | BigQuery ML |
+| Audit log | Cloud Spanner (append-only) |
+| Deployment | Cloud Run |
+| Monitoring | Cloud Logging + Vertex AI Model Monitoring |
+| Client dashboard | Firebase |
+
 ---
 
 ## Google AI Tools
 
 **Google AI Studio**
-Used during prototyping and prompt development for the Orchestrator, Entity Resolution, and Report Generator agents. AI Studio's grounding capabilities with Google Search are used to test citation enforcement before integrating into the full ADK pipeline.
+Used during prototyping and prompt engineering for the Orchestrator, Entity Resolution, and Report Generator agents. AI Studio's grounded generation capabilities are used to enforce citation requirements before integrating agents into the full ADK pipeline.
 
 **Google Antigravity**
-Used as the primary agentic development environment throughout the buildathon. Antigravity's multi-agent tooling, file and command execution capabilities, and built-in agent orchestration support the iterative development and testing of the full agent pipeline within a single environment.
+Used as the primary development environment throughout the buildathon. Antigravity's multi-agent tooling, integrated command execution, and agent orchestration support the end-to-end development, iteration, and testing of the full pipeline within a single environment.
 
 **Google Agent Skills**
-Agent Skills are used to encapsulate the specialised capabilities of each agent in the pipeline — registry crawling, entity resolution, risk scoring — as reusable, composable skill units within the ADK framework. This modular design allows individual agents to be tested, evaluated, and improved independently before integration.
+Registry crawling, entity resolution, risk scoring, and guardrail monitoring are each encapsulated as composable Agent Skills within the ADK framework. This modular structure allows individual capabilities to be tested, evaluated, versioned, and improved independently before integration.
 
 ---
 
 ## Google AI Models
 
-| Model | Usage |
+| Model | Role |
 |---|---|
-| **Gemini 2.0 Flash** | Orchestrator reasoning, multi-step task decomposition, real-time registry query interpretation |
-| **Gemini 1.5 Pro** | Report generation, long-context synthesis of multi-hop ownership chains, structured output with JSON schema enforcement |
-| **text-embedding-004** | Multilingual entity name embeddings for semantic matching across transliterations and language variants |
-| **Vertex AI Matching Engine** | Approximate nearest-neighbour search over the entity embedding space for fast, scalable entity resolution |
-| **BigQuery ML** | Structural risk scoring models over the investigation graph, trained on known high-risk ownership pattern data |
+| Gemini 2.0 Flash | Orchestrator reasoning, multi-step traversal planning, registry query interpretation |
+| Gemini 1.5 Pro | Ownership chain synthesis, long-context reasoning across multi-hop paths, structured JSON output |
+| text-embedding-004 | Multilingual entity name embeddings for semantic matching across transliterations and name variants |
+| Vertex AI Matching Engine | Approximate nearest-neighbour search over the entity embedding space for high-speed entity resolution |
+| BigQuery ML | Structural risk scoring over the ownership graph using learned and heuristic pattern models |
 
 ---
 
@@ -116,7 +163,7 @@ Agent Skills are used to encapsulate the specialised capabilities of each agent 
 
 > To be uploaded separately following the programme's prescribed format.
 
-The pitch deck will cover: problem framing and regulatory context, system architecture diagram, live demo walkthrough (seed entity to ownership graph), evaluation methodology, safety and auditability design, and buildathon MVP scope versus post-buildathon roadmap.
+The pitch deck will cover: the KYB market problem and regulatory tailwind, product architecture and API design, differentiation from incumbent data vendors, go-to-market strategy (fintech onboarding as the initial wedge), unit economics and pricing model, live demo, and buildathon MVP scope versus post-buildathon roadmap.
 
 ---
 
