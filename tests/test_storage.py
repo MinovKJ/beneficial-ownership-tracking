@@ -80,6 +80,11 @@ def test_storage_save_and_retrieve_audit_trail():
 
         # Non-existent audit ID returns empty list
         assert storage.get_audit_trail("unknown_audit") == []
+
+        # Idempotency check: saving the same entries again must not create duplicates
+        storage.save_audit_trail("audit_123", entries)
+        retrieved_again = storage.get_audit_trail("audit_123")
+        assert len(retrieved_again) == 2
     finally:
         if os.path.exists(temp_db):
             os.remove(temp_db)

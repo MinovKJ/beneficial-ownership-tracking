@@ -11,19 +11,24 @@ class RiskScoringAgent:
     # Fixed score contribution per flag — applied once regardless of how many nodes trigger it.
     # This prevents score inflation when multiple nodes match the same condition.
     FLAG_WEIGHTS = {
-        RiskFlag.CIRCULAR_OWNERSHIP:      0.40,
-        RiskFlag.NOMINEE_FACTORY:         0.30,
-        RiskFlag.HIGH_RISK_JURISDICTION:  0.20,
-        RiskFlag.MASS_REGISTERED_ADDRESS: 0.15,
-        RiskFlag.SANCTIONS_MATCH:         0.35,
+        RiskFlag.CIRCULAR_OWNERSHIP:        0.40,
+        RiskFlag.NOMINEE_FACTORY:           0.30,
+        RiskFlag.HIGH_RISK_JURISDICTION:    0.20,
+        RiskFlag.MASS_REGISTERED_ADDRESS:   0.15,
+        RiskFlag.SANCTIONS_MATCH:           0.35,
+        RiskFlag.PROMPT_INJECTION_DETECTED: 0.45,
     }
 
-    def evaluate_graph(self, inv_graph: InvestigationGraph) -> Tuple[float, List[RiskFlag]]:
+    def evaluate_graph(
+        self,
+        inv_graph: InvestigationGraph,
+        additional_flags: Optional[Set[RiskFlag]] = None,
+    ) -> Tuple[float, List[RiskFlag]]:
         """
         Evaluates the investigation graph for topological and behavioural risk flags.
         Returns: (composite_risk_score [0.0–1.0], sorted list of RiskFlags)
         """
-        flags: Set[RiskFlag] = set()
+        flags: Set[RiskFlag] = set(additional_flags or [])
 
         # Build a lightweight NetworkX DiGraph for topology checks
         g = nx.DiGraph()

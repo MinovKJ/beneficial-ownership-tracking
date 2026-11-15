@@ -52,10 +52,21 @@ class OrchestratorAgent:
             },
         )
 
+        runtime_risk_flags: Set[RiskFlag] = set()
+
         # 1. Search for Seed Entity
         # FIX: enforce read-only boundary on all crawler actions
         self.guardrail.enforce_read_only_boundary("get_entity_search")
-        seed_candidates = self.crawler.search_entity(request.entity_name, request.jurisdiction)
+        clean_seed_query, seed_injection_flag = self.guardrail.sanitize_text(request.entity_name)
+        if seed_injection_flag:
+            runtime_risk_flags.add(RiskFlag.PROMPT_INJECTION_DETECTED)
+            self._log_action(
+                agent="GuardrailMonitor",
+                action="INJECTION_DETECTED_SEED_QUERY",
+                details={"query": request.entity_name},
+            )
+
+        seed_candidates = self.crawler.search_entity(clean_seed_query, request.jurisdiction)
 
         if not seed_candidates:
             seed_entity = Entity(
@@ -127,6 +138,7 @@ class OrchestratorAgent:
                     # FIX: pass through guardrail before registering
                     validated_entity_name, injection_flag = self.guardrail.sanitize_text(parent_entity.name)
                     if injection_flag:
+                        runtime_risk_flags.add(RiskFlag.PROMPT_INJECTION_DETECTED)
                         self._log_action(
                             agent="GuardrailMonitor",
                             action="INJECTION_DETECTED_ENTITY_NAME",
@@ -184,8 +196,10 @@ class OrchestratorAgent:
         # 3. Export completed graph
         inv_graph = graph_memory.export_graph()
 
-        # 4. Evaluate Topological and Attribute Risk
-        risk_score, risk_flags = self.risk_scorer.evaluate_graph(inv_graph)
+        # 4. Evaluate Topological and Attribute Risk (incorporating runtime guardrail flags)
+        risk_score, risk_flags = self.risk_scorer.evaluate_graph(
+            inv_graph, additional_flags=runtime_risk_flags
+        )
         self._log_action(
             agent="RiskScorer",
             action="EVALUATION_COMPLETE",

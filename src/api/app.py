@@ -6,6 +6,7 @@ from fastapi import FastAPI, HTTPException, Security, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security.api_key import APIKeyHeader
 
+from src.agents.guardrails import GuardrailMonitor
 from src.config import settings
 from src.core.models import VerificationRequest, VerificationResponse, AuditEntry
 from src.core.storage import StorageManager
@@ -48,7 +49,7 @@ def _require_api_key(api_key: str = Security(_api_key_header)) -> str:
     if not settings.api_secret_key:
         logger.warning("API_SECRET_KEY is not set — authentication is disabled in dev mode.")
         return "unauthenticated"
-    if api_key != settings.api_secret_key:
+    if not GuardrailMonitor.compare_secrets(api_key or "", settings.api_secret_key):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid or missing API key.",

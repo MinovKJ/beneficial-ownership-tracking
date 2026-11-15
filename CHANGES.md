@@ -27,7 +27,13 @@ This document details all technical fixes, security hardening, architectural imp
 | **Guardrails** | `src/agents/orchestrator.py` | Enforced read-only tool boundaries across all crawler actions | ✅ Resolved |
 | **Mock Fixtures** | `src/agents/crawler.py` | Corrected relationship directional semantics in the offshore leak mock dataset | ✅ Resolved |
 | **Configuration** | `src/config.py` | Migrated from deprecated Pydantic v1 `class Config` to `SettingsConfigDict` | ✅ Resolved |
-| **Test Suite** | `tests/` | 14 comprehensive unit, pipeline, storage, and report tests | ✅ 14/14 Passing |
+| **Type Safety** | `src/core/models.py`, `src/agents/report_generator.py` | Added typed `ComplianceRecommendation` enum (`APPROVE`, `STANDARD_REVIEW`, `ENHANCED_DUE_DILIGENCE`, `REJECT`) | ✅ Implemented |
+| **Concurrency & ACID** | `src/core/storage.py` | Enabled SQLite WAL mode and composite unique indexing on audit logs for full idempotency | ✅ Implemented |
+| **Timing-Safe Auth** | `src/agents/guardrails.py`, `src/api/app.py` | Implemented `GuardrailMonitor.compare_secrets()` with `hmac.compare_digest` | ✅ Implemented |
+| **Injection Flagging** | `src/agents/orchestrator.py`, `src/agents/risk_scorer.py` | Propagated detected prompt injection to `RiskFlag.PROMPT_INJECTION_DETECTED` and elevated risk score | ✅ Implemented |
+| **NLP Performance** | `src/agents/resolution.py` | Added session vector embedding cache and refined suffix regexes to protect personal names | ✅ Implemented |
+| **Repo Cleanliness** | Root directory | Purged redundant draft files (`change.md`, `chnage.md`) | ✅ Resolved |
+| **Test Suite** | `tests/` | 19 comprehensive unit, pipeline, storage, injection, and report tests | ✅ 19/19 Passing |
 
 ---
 

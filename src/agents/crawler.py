@@ -111,7 +111,7 @@ class RegistryCrawlerAgent:
     def _search_companies_house_live(self, query: str) -> List[Entity]:
         try:
             auth = (settings.companies_house_api_key, "")
-            with httpx.Client(base_url=self.COMPANIES_HOUSE_BASE, auth=auth, timeout=5.0) as client:
+            with httpx.Client(base_url=self.COMPANIES_HOUSE_BASE, auth=auth, timeout=8.0) as client:
                 res = client.get("/search/companies", params={"q": query, "items_per_page": 5})
                 if res.status_code != 200:
                     return []
@@ -140,7 +140,7 @@ class RegistryCrawlerAgent:
     def _fetch_company_profile_live(self, comp_num: str) -> Optional[Entity]:
         try:
             auth = (settings.companies_house_api_key, "")
-            with httpx.Client(base_url=self.COMPANIES_HOUSE_BASE, auth=auth, timeout=5.0) as client:
+            with httpx.Client(base_url=self.COMPANIES_HOUSE_BASE, auth=auth, timeout=8.0) as client:
                 res = client.get(f"/company/{comp_num}")
                 if res.status_code != 200:
                     return None
@@ -163,7 +163,7 @@ class RegistryCrawlerAgent:
     def _fetch_companies_house_pscs_live(self, comp_num: str, entity_id: str) -> List[OwnershipEdge]:
         try:
             auth = (settings.companies_house_api_key, "")
-            with httpx.Client(base_url=self.COMPANIES_HOUSE_BASE, auth=auth, timeout=5.0) as client:
+            with httpx.Client(base_url=self.COMPANIES_HOUSE_BASE, auth=auth, timeout=8.0) as client:
                 res = client.get(f"/company/{comp_num}/persons-with-significant-control")
                 if res.status_code != 200:
                     return []

@@ -24,17 +24,33 @@ class EntityResolutionAgent:
     that string similarity cannot handle. Falls back to string-only silently.
     """
 
+    # Corporate legal suffixes to strip during name normalisation.
+    # IMPORTANT: suffixes are stripped only when preceded by a space or at word
+    # boundary — but short patterns like \bco\b, \bab\b, \bag\b are intentionally
+    # excluded here because they are also common components of personal names and
+    # place names (e.g. "Marco", "Abbot", "Aga"), causing false stripping.
+    # Only unambiguous corporate designators are included.
     CORPORATE_SUFFIXES = [
-        r"\bltd\b", r"\blimited\b", r"\binc\b", r"\bincorporated\b",
-        r"\bcorp\b", r"\bcorporation\b", r"\bsa\b", r"\bllc\b",
-        r"\bgmbh\b", r"\bplc\b", r"\bco\b", r"\bcompany\b",
-        r"\bbv\b", r"\bnv\b", r"\bag\b", r"\bsrl\b", r"\bspa\b",
-        r"\bsarl\b", r"\bab\b", r"\bask\b", r"\bpte\b",
+        r"\bltd\b", r"\blimited\b", r"\bincorporated\b",
+        r"\bcorporation\b", r"\bllc\b", r"\bgmbh\b", r"\bplc\b",
+        r"\bsarl\b", r"\bgmbh\b", r"\bpte\b", r"\bcompany\b",
+        # Shorter forms only when followed by end-of-string or punctuation to
+        # avoid false matches inside longer words.
+        r"\binc\b(?=[\s,.]|$)",
+        r"\bcorp\b(?=[\s,.]|$)",
+        r"\bsa\b(?=[\s,.]|$)",
+        r"\bnv\b(?=[\s,.]|$)",
+        r"\bbv\b(?=[\s,.]|$)",
+        r"\bsrl\b(?=[\s,.]|$)",
+        r"\bspa\b(?=[\s,.]|$)",
     ]
 
     def __init__(self, confidence_threshold: float = 0.85):
         self.confidence_threshold = confidence_threshold
         self._embedding_client = None
+        # Session-scoped vector cache: avoids redundant API calls for the same name
+        # across multiple match_canonical() calls during one investigation.
+        self._embedding_cache: dict[str, list[float]] = {}
         self._init_embedding_client()
 
     # ------------------------------------------------------------------
@@ -57,9 +73,12 @@ class EntityResolutionAgent:
             logger.debug("EntityResolutionAgent: semantic embeddings unavailable (%s). Using string similarity only.", exc)
 
     def _get_embedding(self, text: str) -> Optional[List[float]]:
-        """Returns a text-embedding-004 vector for the given text, or None on failure."""
+        """Returns a text-embedding-004 vector for the given text, or None on failure.
+        Results are cached per session to avoid redundant API round-trips."""
         if not self._embedding_client:
             return None
+        if text in self._embedding_cache:
+            return self._embedding_cache[text]
         try:
             from google.genai import types as genai_types  # type: ignore
             response = self._embedding_client.models.embed_content(
@@ -67,7 +86,9 @@ class EntityResolutionAgent:
                 content=text,
                 config=genai_types.EmbedContentConfig(task_type="SEMANTIC_SIMILARITY"),
             )
-            return response.embeddings[0].values
+            vec = response.embeddings[0].values
+            self._embedding_cache[text] = vec
+            return vec
         except Exception as exc:
             logger.debug("Embedding call failed for '%s': %s", text, exc)
             return None
