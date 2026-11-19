@@ -207,7 +207,12 @@ def get_report_agent() -> ReportGeneratorAgent:
 def get_orchestrator(storage: StorageManager = Depends(get_storage)) -> OrchestratorAgent:
     if hasattr(app.state, "orchestrator") and app.state.orchestrator is not None:
         return app.state.orchestrator
-    return OrchestratorAgent(storage=storage)
+    # Lifespan did not run (e.g., test environment without lifespan context).
+    # Create a singleton and cache it in app.state to prevent per-request instantiation
+    # and the associated httpx.Client leak.
+    logger.warning("Orchestrator not initialised via lifespan; creating lazy singleton.")
+    app.state.orchestrator = OrchestratorAgent(storage=storage)
+    return app.state.orchestrator
 
 
 def __getattr__(name: str):

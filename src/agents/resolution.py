@@ -84,11 +84,13 @@ class EntityResolutionAgent:
 
     def _get_embedding(self, text: str) -> Optional[List[float]]:
         """Returns a text-embedding-004 vector for the given text, or None on failure.
-        Results are cached per session to avoid redundant API round-trips."""
+        Results are cached per session keyed on the normalized form to avoid redundant
+        API round-trips for the same name in different cases or punctuation variants."""
         if not self._embedding_client:
             return None
-        if text in self._embedding_cache:
-            return self._embedding_cache[text]
+        cache_key = self.normalize_name(text)
+        if cache_key in self._embedding_cache:
+            return self._embedding_cache[cache_key]
         try:
             from google.genai import types as genai_types  # type: ignore
             response = self._embedding_client.models.embed_content(
@@ -103,7 +105,7 @@ class EntityResolutionAgent:
                     del self._embedding_cache[first_k]
                 except (StopIteration, KeyError):
                     pass
-            self._embedding_cache[text] = vec
+            self._embedding_cache[cache_key] = vec
             return vec
         except Exception as exc:
             logger.debug("Embedding call failed for '%s': %s", text, exc)
@@ -129,10 +131,12 @@ class EntityResolutionAgent:
             return dot / (norm_a * norm_b)
 
     def _batch_get_embeddings(self, texts: List[str]) -> Dict[str, List[float]]:
-        """Batch fetches embeddings for texts, leveraging cache to minimize round-trips."""
+        """Batch fetches embeddings for texts, leveraging the normalized-key cache to minimize round-trips."""
         if not self._embedding_client or not texts:
             return {}
-        missing = [t for t in texts if t not in self._embedding_cache]
+        # Map raw text -> normalized cache key
+        norm_map = {t: self.normalize_name(t) for t in texts}
+        missing = [t for t in texts if norm_map[t] not in self._embedding_cache]
         if missing:
             try:
                 from google.genai import types as genai_types  # type: ignore
@@ -143,18 +147,19 @@ class EntityResolutionAgent:
                 )
                 for text, emb in zip(missing, response.embeddings):
                     vec = emb.values
+                    cache_key = norm_map[text]
                     if len(self._embedding_cache) >= 1000:
                         try:
                             first_k = next(iter(self._embedding_cache))
                             del self._embedding_cache[first_k]
                         except (StopIteration, KeyError):
                             pass
-                    self._embedding_cache[text] = vec
+                    self._embedding_cache[cache_key] = vec
             except Exception as exc:
                 logger.debug("Batch embedding call failed: %s; falling back to sequential fetch", exc)
                 for t in missing:
                     self._get_embedding(t)
-        return {t: self._embedding_cache[t] for t in texts if t in self._embedding_cache}
+        return {t: self._embedding_cache[norm_map[t]] for t in texts if norm_map[t] in self._embedding_cache}
 
     # ------------------------------------------------------------------
     # Text normalisation

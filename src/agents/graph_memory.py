@@ -69,6 +69,18 @@ class GraphMemoryAgent:
 
         # Keep internal dict and NetworkX graph in atomic synchronisation using MultiDiGraph keys
         self._edges[edge_key] = edge_to_store
+        # Remove all existing parallel edges between this pair with this relationship key
+        # before adding the updated edge, preventing stale edges accumulating in MultiDiGraph.
+        edge_data_to_remove = [
+            (u, v, k)
+            for u, v, k, d in self.graph.edges(
+                nbunch=[edge_to_store.from_entity_id], data=True, keys=True
+            )
+            if u == edge_to_store.from_entity_id
+            and v == edge_to_store.to_entity_id
+            and k == edge_to_store.relationship.value
+        ]
+        self.graph.remove_edges_from(edge_data_to_remove)
         self.graph.add_edge(
             edge_to_store.from_entity_id,
             edge_to_store.to_entity_id,

@@ -58,18 +58,15 @@ class OrchestratorAgent:
         self._local.current_audit_log_id = val
 
     def _log_action(self, agent: str, action: str, details: Dict) -> None:
-        """Appends an event to the immutable session audit log and incrementally flushes to storage."""
+        """Appends an event to the immutable session audit log. Incremental flush
+        to storage is intentionally omitted to avoid double-write overhead;
+        the full audit trail is persisted once by the caller after the investigation completes."""
         entry = AuditEntry(agent=agent, action=action, details=details)
         self.audit_log.append(entry)
-        if self.storage and self._current_audit_log_id:
-            try:
-                self.storage.save_audit_trail(self._current_audit_log_id, [entry])
-            except Exception as exc:
-                logger.debug("Failed incremental audit log flush: %s", exc)
 
     def run_investigation(self, request: VerificationRequest) -> VerificationResponse:
         """Executes a full multi-hop beneficial ownership investigation."""
-        investigation_id = f"inv_{uuid.uuid4().hex[:12]}"
+        investigation_id = f"inv_{uuid.uuid4().hex[:20]}"
         self._current_audit_log_id = f"audit_{investigation_id}"
         self.audit_log.clear()
 
@@ -325,6 +322,22 @@ class OrchestratorAgent:
             and nid != seed_entity.id
             and nid in seed_ancestors
         ]
+
+        # Audit-log any qualified controllers that were excluded because no path exists to seed
+        for nid in active_controllers:
+            if nid in corp_controlled or nid == seed_entity.id:
+                continue
+            if nid not in seed_ancestors:
+                self._log_action(
+                    agent="Orchestrator",
+                    action="UBO_CANDIDATE_EXCLUDED",
+                    details={
+                        "entity_id": nid,
+                        "name": entity_lookup.get(nid, Entity(id=nid, name=nid)).name,
+                        "reason": "No directed ownership path found from this controller to the seed entity. "
+                                  "Graph may be incomplete due to traversal depth cap or entity resolution failure.",
+                    },
+                )
 
         # 6. Determine Evidence Grade — per-path grading for UBO → seed ownership chains
         # Edge semantics: from_entity_id (controller) -> to_entity_id (controlled target).

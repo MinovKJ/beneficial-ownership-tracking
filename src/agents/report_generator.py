@@ -65,7 +65,8 @@ class ReportGeneratorAgent:
         """Generates a structured compliance summary from a completed investigation."""
         if self._gemini_client:
             try:
-                return self._generate_with_gemini(response)
+                raw_summary = self._generate_with_gemini(response)
+                return self._enforce_recommendation_consistency(raw_summary, response)
             except Exception as exc:
                 logger.warning("Gemini report generation failed (%s). Falling back to rule-based path.", exc)
 
@@ -79,8 +80,12 @@ class ReportGeneratorAgent:
             f"- {n.name} ({n.entity_type.value}, {n.jurisdiction or 'N/A'})"
             for n in response.ownership_graph.nodes[:30]
         ]
+        # Build name lookup so the LLM receives human-readable entity names, not internal IDs
+        entity_name_lookup = {n.id: n.name for n in response.ownership_graph.nodes}
         sample_edges = [
-            f"- {e.from_entity_id} -> {e.to_entity_id} [{e.relationship.value}, {e.ownership_percentage or 0}%]"
+            f"- {entity_name_lookup.get(e.from_entity_id, e.from_entity_id)} -> "
+            f"{entity_name_lookup.get(e.to_entity_id, e.to_entity_id)} "
+            f"[{e.relationship.value}, {e.ownership_percentage or 0}%]"
             for e in response.ownership_graph.edges[:30]
         ]
         nodes_summary = "\n        ".join(sample_nodes) or "None"
@@ -145,6 +150,35 @@ class ReportGeneratorAgent:
             return self._generate_rule_based(response)
 
         return ComplianceSummary.model_validate_json(cleaned_text)
+
+    def _enforce_recommendation_consistency(
+        self, summary: ComplianceSummary, response: VerificationResponse
+    ) -> ComplianceSummary:
+        """
+        Post-generation guardrail: ensures the Gemini-generated recommendation is
+        consistent with the documented risk score thresholds and sanctions rule.
+        Overrides hallucinated recommendations to match deterministic rule-based logic.
+        """
+        has_sanctions = any(f.value == "sanctions_match" for f in response.risk_flags)
+        if has_sanctions:
+            correct_rec = ComplianceRecommendation.REJECT
+        elif response.risk_score >= 0.6:
+            correct_rec = ComplianceRecommendation.ENHANCED_DUE_DILIGENCE
+        elif response.risk_score >= 0.3:
+            correct_rec = ComplianceRecommendation.STANDARD_REVIEW
+        else:
+            correct_rec = ComplianceRecommendation.APPROVE
+
+        if summary.recommendation != correct_rec:
+            logger.warning(
+                "Gemini recommendation '%s' overridden to '%s' per risk score %.2f (sanctions=%s).",
+                summary.recommendation.value,
+                correct_rec.value,
+                response.risk_score,
+                has_sanctions,
+            )
+            return summary.model_copy(update={"recommendation": correct_rec})
+        return summary
 
     def _generate_rule_based(self, response: VerificationResponse) -> ComplianceSummary:
         """Deterministic compliance report used when Gemini is unavailable or fails."""
