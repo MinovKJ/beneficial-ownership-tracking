@@ -1,5 +1,5 @@
 import networkx as nx
-from typing import List, Tuple, Set
+from typing import List, Tuple, Set, Optional
 from src.core.models import RiskFlag, InvestigationGraph, EntityType
 
 
