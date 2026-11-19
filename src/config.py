@@ -29,6 +29,7 @@ class Settings(BaseSettings):
     # Investigation & Risk Settings
     secrecy_jurisdictions: Optional[str] = None
     max_traversal_nodes: int = 500
+    investigation_timeout_seconds: int = 45
 
     # Server
     api_host: str = "0.0.0.0"

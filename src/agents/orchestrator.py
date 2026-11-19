@@ -258,12 +258,18 @@ class OrchestratorAgent:
                         edge.relationship.value,
                     )
 
-        # 3. Export completed graph
+        # 3. Export completed graph & construct shared topology graph
         inv_graph = graph_memory.export_graph()
 
-        # 4. Evaluate Topological and Attribute Risk (incorporating runtime guardrail flags)
+        nx_graph = nx.DiGraph()
+        for node in inv_graph.nodes:
+            nx_graph.add_node(node.id)
+        for e in inv_graph.edges:
+            nx_graph.add_edge(e.from_entity_id, e.to_entity_id)
+
+        # 4. Evaluate Topological and Attribute Risk (incorporating runtime guardrail flags & shared graph)
         risk_score, risk_flags = self.risk_scorer.evaluate_graph(
-            inv_graph, additional_flags=runtime_risk_flags
+            inv_graph, additional_flags=runtime_risk_flags, nx_graph=nx_graph
         )
         self._log_action(
             agent="RiskScorer",
@@ -282,12 +288,6 @@ class OrchestratorAgent:
         #
         # Nominee edges are excluded from (b) — a person being listed as a nominee
         # is not the same as being corporately "owned".
-
-        nx_graph = nx.DiGraph()
-        for node in inv_graph.nodes:
-            nx_graph.add_node(node.id)
-        for e in inv_graph.edges:
-            nx_graph.add_edge(e.from_entity_id, e.to_entity_id)
 
         entity_lookup = {node.id: node for node in inv_graph.nodes}
 
@@ -339,11 +339,22 @@ class OrchestratorAgent:
                     },
                 )
 
-        # 6. Determine Evidence Grade — per-path grading for UBO → seed ownership chains
+        # 6. Determine Evidence Grade & Compound Effective Ownership Percentage
         # Edge semantics: from_entity_id (controller) -> to_entity_id (controlled target).
         # Paths flow from ubo.id (source) to seed_entity.id (target).
+        # Build lookup of declared edge ownership percentages (as decimal fractions [0.0, 1.0])
+        edge_percentages: Dict[Tuple[str, str], float] = {}
+        for edge in inv_graph.edges:
+            pair = (edge.from_entity_id, edge.to_entity_id)
+            fraction = (edge.ownership_percentage / 100.0) if edge.ownership_percentage is not None else 1.0
+            if pair not in edge_percentages or fraction > edge_percentages[pair]:
+                edge_percentages[pair] = fraction
+
         critical_chain_edges: Set[Tuple[str, str]] = set()
+        enriched_ubos: List[Entity] = []
+
         for ubo in ubos:
+            total_effective_fraction = 0.0
             try:
                 paths = list(
                     itertools.islice(
@@ -354,8 +365,19 @@ class OrchestratorAgent:
                 for path in paths:
                     for i in range(len(path) - 1):
                         critical_chain_edges.add((path[i], path[i + 1]))
+
+                    # Calculate compound ownership along this specific path: Product(p_i -> p_{i+1})
+                    path_fraction = 1.0
+                    for i in range(len(path) - 1):
+                        path_fraction *= edge_percentages.get((path[i], path[i + 1]), 1.0)
+                    total_effective_fraction += path_fraction
             except (nx.NetworkXError, nx.NodeNotFound):
                 pass
+
+            effective_pct = round(min(total_effective_fraction * 100.0, 100.0), 2) if total_effective_fraction > 0 else None
+            enriched_ubos.append(ubo.model_copy(update={"effective_ownership_percentage": effective_pct}))
+
+        ubos = enriched_ubos
 
         overall_grade = EvidenceGrade.EVIDENCE
         if critical_chain_edges:
@@ -371,6 +393,12 @@ class OrchestratorAgent:
                 if edge.evidence_grade != EvidenceGrade.EVIDENCE:
                     overall_grade = EvidenceGrade.HYPOTHESIS
                     break
+
+        if self.storage and self._current_audit_log_id:
+            try:
+                self.storage.save_audit_trail(self._current_audit_log_id, list(self.audit_log))
+            except Exception as exc:
+                logger.warning("Failed saving audit trail from investigation runner: %s", exc)
 
         return VerificationResponse(
             investigation_id=investigation_id,

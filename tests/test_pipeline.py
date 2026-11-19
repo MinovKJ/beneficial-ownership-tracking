@@ -235,4 +235,21 @@ def test_health_check_db_status():
     assert res.json()["database"] == "ok"
 
 
+def test_compound_effective_ownership_calculation():
+    """Verifies that multi-hop indirect ownership paths compound correctly."""
+    orchestrator = OrchestratorAgent()
+    # Johan directly owns 49% of Apex Malta, and 100% of Brockville which owns 51% of Apex
+    # Effective ownership of Apex by Johan = 49% + (100% * 51%) = 100%
+    request = VerificationRequest(entity_name="Apex Holdings Malta Ltd", jurisdiction="MT", max_depth=3)
+    response = orchestrator.run_investigation(request)
+
+    ubos = response.ultimate_beneficial_owners
+    assert len(ubos) >= 1
+    johan = next((u for u in ubos if u.name == "Johan A. Smyth"), None)
+    assert johan is not None
+    assert johan.effective_ownership_percentage is not None
+    assert johan.effective_ownership_percentage >= 99.0
+
+
+
 

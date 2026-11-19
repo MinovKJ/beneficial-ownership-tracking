@@ -1,5 +1,6 @@
 import hmac
 import re
+import unicodedata
 from typing import Tuple, Optional
 
 from src.core.models import OwnershipEdge, EvidenceGrade
@@ -70,11 +71,18 @@ class GuardrailMonitor:
         if not text:
             return "", False
 
+        # Decompose unicode characters (e.g. mathematical bold/sans-serif homoglyphs) to ASCII
+        # equivalents to prevent adversarial homoglyph bypass.
+        normalized_for_scan = unicodedata.normalize("NFKD", text)
+
         injection_found = False
         for pattern in self._compiled_patterns:
             if pattern.search(text):
                 injection_found = True
                 text = pattern.sub("[REDACTED_ADVERSARIAL_PAYLOAD]", text)
+            elif pattern.search(normalized_for_scan):
+                injection_found = True
+                text = "[REDACTED_ADVERSARIAL_PAYLOAD]"
 
         return text.strip(), injection_found
 

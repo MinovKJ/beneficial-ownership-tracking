@@ -250,7 +250,7 @@ def health_check(storage: StorageManager = Depends(get_storage)) -> Dict[str, An
     status_code=status.HTTP_200_OK,
     tags=["Investigation"],
 )
-def verify_entity(
+async def verify_entity(
     request: VerificationRequest,
     _api_key: str = Security(_require_api_key),
     _rate_limit: None = Depends(_check_rate_limit),
@@ -263,15 +263,25 @@ def verify_entity(
     """
     correlation_id = uuid.uuid4().hex[:12]
     logger.info("Investigation requested [correlation_id=%s] for entity: %s", correlation_id, request.entity_name)
+    timeout_sec = getattr(settings, "investigation_timeout_seconds", 45)
     try:
-        response = orchestrator.run_investigation(request)
-        audit_entries = list(orchestrator.audit_log)
+        response = await asyncio.wait_for(
+            asyncio.to_thread(orchestrator.run_investigation, request),
+            timeout=timeout_sec,
+        )
 
         # Persist to SQLite
         storage.save_investigation(response)
-        storage.save_audit_trail(response.audit_log_id, audit_entries)
+        if orchestrator.audit_log:
+            storage.save_audit_trail(response.audit_log_id, list(orchestrator.audit_log))
 
         return response
+    except asyncio.TimeoutError:
+        logger.error("Investigation timed out [correlation_id=%s] after %ds", correlation_id, timeout_sec)
+        raise HTTPException(
+            status_code=status.HTTP_504_GATEWAY_TIMEOUT,
+            detail=f"Investigation timed out after {timeout_sec} seconds. Reference error ID: {correlation_id}",
+        )
     except Exception:
         logger.exception("Investigation failed [correlation_id=%s]", correlation_id)
         raise HTTPException(

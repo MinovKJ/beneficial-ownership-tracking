@@ -63,6 +63,9 @@ class Entity(BaseModel):
     address: Optional[str] = Field(None, description="Registered legal address")
     aliases: List[str] = Field(default_factory=list, description="Known transliterations or name variations")
     metadata: Dict[str, Any] = Field(default_factory=dict)
+    effective_ownership_percentage: Optional[float] = Field(
+        None, ge=0.0, le=100.0, description="Calculated compound effective ownership percentage into the seed entity"
+    )
 
     @field_validator("aliases", mode="before")
     @classmethod

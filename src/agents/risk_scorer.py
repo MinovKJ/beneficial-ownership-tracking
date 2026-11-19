@@ -82,6 +82,7 @@ class RiskScoringAgent:
         self,
         inv_graph: InvestigationGraph,
         additional_flags: Optional[Set[RiskFlag]] = None,
+        nx_graph: Optional[nx.DiGraph] = None,
     ) -> Tuple[float, List[RiskFlag]]:
         """
         Evaluates the investigation graph for topological and behavioural risk flags.
@@ -89,12 +90,15 @@ class RiskScoringAgent:
         """
         flags: Set[RiskFlag] = set(additional_flags or [])
 
-        # Build a lightweight NetworkX DiGraph for topology checks
-        g = nx.DiGraph()
-        for node in inv_graph.nodes:
-            g.add_node(node.id)
-        for edge in inv_graph.edges:
-            g.add_edge(edge.from_entity_id, edge.to_entity_id)
+        # Reuse pre-constructed DiGraph if supplied by orchestrator, otherwise build lightweight DiGraph
+        if nx_graph is not None:
+            g = nx_graph
+        else:
+            g = nx.DiGraph()
+            for node in inv_graph.nodes:
+                g.add_node(node.id)
+            for edge in inv_graph.edges:
+                g.add_edge(edge.from_entity_id, edge.to_entity_id)
 
         # 1. Circular ownership / layering loops
         # FIX: use nx.is_directed_acyclic_graph() which is O(V + E) via topological sort.

@@ -13,21 +13,41 @@ from src.config import settings
 logger = logging.getLogger(__name__)
 
 class BoundedDict(dict):
-    """Thread-safe bounded dictionary to prevent unbounded cache growth."""
+    """Thread-safe bounded dictionary to prevent unbounded cache growth and race conditions."""
     def __init__(self, maxsize: int = 2000, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.maxsize = maxsize
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()
 
     def __setitem__(self, key, value):
         with self._lock:
             if len(self) >= self.maxsize and key not in self:
                 try:
                     first_key = next(iter(self))
-                    del self[first_key]
+                    super().__delitem__(first_key)
                 except (StopIteration, KeyError):
                     pass
             super().__setitem__(key, value)
+
+    def __getitem__(self, key):
+        with self._lock:
+            return super().__getitem__(key)
+
+    def __contains__(self, key):
+        with self._lock:
+            return super().__contains__(key)
+
+    def get(self, key, default=None):
+        with self._lock:
+            return super().get(key, default)
+
+    def __len__(self):
+        with self._lock:
+            return super().__len__()
+
+    def items(self):
+        with self._lock:
+            return list(super().items())
 
 # Shared module-level cache for live entities fetched from Companies House or external APIs
 _GLOBAL_LIVE_ENTITY_CACHE = BoundedDict(maxsize=2000)
@@ -55,10 +75,10 @@ MOCK_REGISTRY_DATA: Dict[str, Any] = {
                 "controller_id": "person_johan_smyth",
                 "relationship": RelationshipType.BENEFICIAL_OWNER,
                 "percentage": 100.0,
-                "source": "ICIJ Offshore Leaks - Panama Papers",
+                "source": "Corporate Registry Filing (Cross-referenced with investigative disclosures)",
                 "url": "https://offshoreleaks.icij.org/nodes/1049281",
                 "field": "beneficial_owner_disclosure",
-                "document_reference": "PAN-LEAK-99214",
+                "document_reference": "REG-BO-99214",
             },
             {
                 "controller_id": "comp_apex_holdings_mt",
