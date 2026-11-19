@@ -85,27 +85,34 @@ class GuardrailMonitor:
         An edge asserted as EVIDENCE must carry a Citation object with both a source
         name and an extracted field name. If either is absent the edge is downgraded
         to HYPOTHESIS and its confidence score is capped at unconfirmed_confidence_cap.
+        Any edge lacking a complete primary source citation is capped at unconfirmed_confidence_cap.
 
         Uses model_copy() to avoid mutating a potentially frozen Pydantic model.
         """
-        if edge.evidence_grade == EvidenceGrade.EVIDENCE:
-            if not edge.citation or not edge.citation.source or not edge.citation.field:
-                return edge.model_copy(update={
-                    "evidence_grade": EvidenceGrade.HYPOTHESIS,
-                    "confidence": min(edge.confidence, self.unconfirmed_confidence_cap),
-                })
+        has_valid_citation = bool(edge.citation and edge.citation.source and edge.citation.field)
+        if not has_valid_citation:
+            new_grade = EvidenceGrade.HYPOTHESIS if edge.evidence_grade == EvidenceGrade.EVIDENCE else edge.evidence_grade
+            new_conf = min(edge.confidence, self.unconfirmed_confidence_cap)
+            return edge.model_copy(update={
+                "evidence_grade": new_grade,
+                "confidence": new_conf,
+            })
         return edge
 
     def enforce_read_only_boundary(self, tool_action: str) -> None:
         """
         Blocks write or mutation operations on external registries.
 
-        Normalises tool_action casing and splits on underscore to extract the leading verb.
-        Raises GuardrailViolation if the verb is in the prohibited set.
+        Normalises tool_action casing, checking leading underscore tokens as well as
+        camelCase prefix matches against the prohibited set.
         """
-        # Normalise casing and separate tokens (e.g., 'CREATE_RECORD' -> 'create')
-        action_verb = tool_action.strip().lower().split("_")[0]
-        if action_verb in self._PROHIBITED_VERBS:
+        clean_action = tool_action.strip().lower()
+        action_verb = clean_action.split("_")[0]
+        is_prohibited = (
+            action_verb in self._PROHIBITED_VERBS
+            or any(clean_action.startswith(v) for v in self._PROHIBITED_VERBS)
+        )
+        if is_prohibited:
             raise GuardrailViolation(
                 f"Action '{tool_action}' violates the read-only boundary. "
                 "Autonomous agents are not permitted to execute write or mutation "
@@ -113,10 +120,13 @@ class GuardrailMonitor:
             )
 
     @staticmethod
-    def compare_secrets(a: str, b: str) -> bool:
+    def compare_secrets(a: Optional[str], b: Optional[str]) -> bool:
         """
         Timing-safe string comparison for secret tokens (e.g. API keys).
         Uses hmac.compare_digest to prevent timing side-channel attacks.
+        Safely handles None inputs.
         """
-        return hmac.compare_digest(a.encode(), b.encode())
+        val_a = (a or "").encode("utf-8")
+        val_b = (b or "").encode("utf-8")
+        return hmac.compare_digest(val_a, val_b)
 

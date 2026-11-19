@@ -8,13 +8,28 @@ class GraphMemoryAgent:
     def __init__(self, investigation_id: str, seed_entity_id: str):
         self.investigation_id = investigation_id
         self.seed_entity_id = seed_entity_id
-        self.graph = nx.DiGraph()
+        self.graph = nx.MultiDiGraph()
         self._entities: Dict[str, Entity] = {}
         self._edges: Dict[tuple, OwnershipEdge] = {}
 
     def add_entity(self, entity: Entity) -> None:
-        """Adds a canonical entity node to the investigation graph."""
-        self._entities[entity.id] = entity
+        """Adds or updates a canonical entity node in the investigation graph with attribute merging."""
+        existing = self._entities.get(entity.id)
+        if existing:
+            # Merge fields preserving richer prior data
+            merged_entity = entity.model_copy(update={
+                "address": entity.address or existing.address,
+                "jurisdiction": entity.jurisdiction or existing.jurisdiction,
+                "registration_number": entity.registration_number or existing.registration_number,
+                "aliases": list(dict.fromkeys(existing.aliases + entity.aliases)),
+                "metadata": {**existing.metadata, **entity.metadata},
+                "entity_type": entity.entity_type if entity.entity_type != EntityType.UNKNOWN else existing.entity_type,
+            })
+            self._entities[entity.id] = merged_entity
+            entity = merged_entity
+        else:
+            self._entities[entity.id] = entity
+
         self.graph.add_node(
             entity.id,
             name=entity.name,
@@ -53,11 +68,12 @@ class GraphMemoryAgent:
         else:
             edge_to_store = edge
 
-        # Keep internal dict and NetworkX graph in atomic synchronisation
+        # Keep internal dict and NetworkX graph in atomic synchronisation using MultiDiGraph keys
         self._edges[edge_key] = edge_to_store
         self.graph.add_edge(
             edge_to_store.from_entity_id,
             edge_to_store.to_entity_id,
+            key=edge_to_store.relationship.value,
             relationship=edge_to_store.relationship.value,
             percentage=edge_to_store.ownership_percentage,
             confidence=edge_to_store.confidence,

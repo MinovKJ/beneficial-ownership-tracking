@@ -12,6 +12,24 @@ PO_BOX_REGEX = re.compile(
 
 DEFAULT_SECRECY_JURISDICTIONS = {"VG", "PA", "KY", "SC", "BZ", "MH", "VU"}
 
+_JURISDICTION_ALPHA2_MAP = {
+    "VGB": "VG", "BRITISH VIRGIN ISLANDS": "VG", "BVI": "VG",
+    "PAN": "PA", "PANAMA": "PA",
+    "CYM": "KY", "CAYMAN ISLANDS": "KY",
+    "SYC": "SC", "SEYCHELLES": "SC",
+    "BLZ": "BZ", "BELIZE": "BZ",
+    "MHL": "MH", "MARSHALL ISLANDS": "MH",
+    "VUT": "VU", "VANUATU": "VU",
+    "GBR": "GB", "UNITED KINGDOM": "GB", "UK": "GB",
+}
+
+
+def _normalize_jurisdiction(jur: Optional[str]) -> str:
+    if not jur:
+        return ""
+    cleaned = jur.strip().upper()
+    return _JURISDICTION_ALPHA2_MAP.get(cleaned, cleaned[:2] if len(cleaned) == 2 else cleaned)
+
 
 class RiskScoringAgent:
     """Analyzes graph topology and entity attributes to detect financial crime risk patterns."""
@@ -74,13 +92,23 @@ class RiskScoringAgent:
                 break  # One match is sufficient to flag the investigation
 
         for node in inv_graph.nodes:
-            if g.has_node(node.id) and g.degree(node.id) > 6:
+            # Check specifically for incoming nominee/director concentrations rather than undirected degree
+            nominee_or_director_in = sum(
+                1 for e in inv_graph.edges
+                if e.to_entity_id == node.id and e.relationship.value in ("nominee", "director")
+            )
+            nominee_acting = sum(
+                1 for e in inv_graph.edges
+                if e.from_entity_id == node.id and e.relationship.value == "nominee"
+            )
+            if nominee_or_director_in > 6 or nominee_acting > 6 or (g.has_node(node.id) and g.in_degree(node.id) > 6):
                 flags.add(RiskFlag.NOMINEE_FACTORY)
-                break  # Same: flag once, do not loop-accumulate score
+                break
 
-        # 3. Secrecy jurisdictions (flag once per investigation, configurable)
+        # 3. Secrecy jurisdictions (flag once per investigation, normalized alpha-2)
         for node in inv_graph.nodes:
-            if node.jurisdiction and node.jurisdiction.upper() in self.secrecy_jurisdictions:
+            norm_jur = _normalize_jurisdiction(node.jurisdiction)
+            if norm_jur and norm_jur in self.secrecy_jurisdictions:
                 flags.add(RiskFlag.HIGH_RISK_JURISDICTION)
                 break
 
@@ -96,9 +124,12 @@ class RiskScoringAgent:
                 flags.add(RiskFlag.SANCTIONS_MATCH)
                 break
 
-        # FIX: Composite score is the sum of per-flag weights — each flag contributes
-        # exactly once. No node-loop accumulation. Result is capped at 1.0.
-        base_score = sum(self.FLAG_WEIGHTS.get(flag, 0.0) for flag in flags)
-        final_risk_score = round(min(base_score, 1.0), 2)
+        # FIX: Confirmed sanctions match is immediately maximum risk (1.0).
+        # Otherwise, composite score is the sum of per-flag weights capped at 1.0.
+        if RiskFlag.SANCTIONS_MATCH in flags:
+            final_risk_score = 1.0
+        else:
+            base_score = sum(self.FLAG_WEIGHTS.get(flag, 0.0) for flag in flags)
+            final_risk_score = round(min(base_score, 1.0), 2)
 
         return final_risk_score, sorted(list(flags))

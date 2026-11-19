@@ -31,10 +31,26 @@ MAX_REQUESTS_PER_MINUTE = 60
 
 
 def _check_rate_limit(request: Request):
-    """Enforces per-IP sliding window rate limiting."""
-    client_ip = request.client.host if request.client else "127.0.0.1"
+    """Enforces per-IP sliding window rate limiting with proxy awareness and periodic eviction."""
+    forwarded = request.headers.get("x-forwarded-for")
+    if forwarded:
+        client_ip = forwarded.split(",")[0].strip()
+    elif request.client and request.client.host:
+        client_ip = request.client.host
+    else:
+        client_ip = "127.0.0.1"
+
     now = time.time()
     with _rate_limit_lock:
+        # Periodic cleanup of inactive client IPs to prevent memory leaks
+        if len(_client_request_history) > 1000:
+            expired_keys = [
+                ip for ip, times in _client_request_history.items()
+                if not times or now - times[-1] >= RATE_LIMIT_WINDOW
+            ]
+            for ip in expired_keys:
+                del _client_request_history[ip]
+
         timestamps = [t for t in _client_request_history[client_ip] if now - t < RATE_LIMIT_WINDOW]
         if len(timestamps) >= MAX_REQUESTS_PER_MINUTE:
             raise HTTPException(
@@ -69,12 +85,40 @@ app = FastAPI(
 @app.middleware("http")
 async def limit_request_size_middleware(request: Request, call_next):
     content_length = request.headers.get("content-length")
-    if content_length and int(content_length) > MAX_REQUEST_BODY_BYTES:
-        return Response(
-            content='{"detail": "Request payload exceeds size limit (1MB)."}',
-            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-            media_type="application/json",
-        )
+    if content_length:
+        try:
+            if int(content_length) > MAX_REQUEST_BODY_BYTES:
+                return Response(
+                    content='{"detail": "Request payload exceeds size limit (1MB)."}',
+                    status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                    media_type="application/json",
+                )
+        except (ValueError, TypeError):
+            return Response(
+                content='{"detail": "Invalid Content-Length header."}',
+                status_code=status.HTTP_400_BAD_REQUEST,
+                media_type="application/json",
+            )
+    else:
+        # Protect against chunked transfer encoding payload overflow
+        bytes_read = 0
+        original_receive = request.receive
+
+        async def limited_receive():
+            nonlocal bytes_read
+            message = await original_receive()
+            if message["type"] == "http.request":
+                bytes_read += len(message.get("body", b""))
+                if bytes_read > MAX_REQUEST_BODY_BYTES:
+                    return Response(
+                        content='{"detail": "Request payload exceeds size limit (1MB)."}',
+                        status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                        media_type="application/json",
+                    )
+            return message
+
+        request._receive = limited_receive
+
     return await call_next(request)
 
 # ---------------------------------------------------------------------------
@@ -135,9 +179,7 @@ def get_report_agent() -> ReportGeneratorAgent:
 
 
 def get_orchestrator(storage: StorageManager = Depends(get_storage)) -> OrchestratorAgent:
-    if not hasattr(app.state, "orchestrator") or app.state.orchestrator is None:
-        app.state.orchestrator = OrchestratorAgent(storage=storage)
-    return app.state.orchestrator
+    return OrchestratorAgent(storage=storage)
 
 
 def __getattr__(name: str):

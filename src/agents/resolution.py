@@ -2,7 +2,7 @@ import difflib
 import logging
 import re
 import unicodedata
-from typing import List, Tuple, Optional
+from typing import List, Tuple, Optional, Dict
 
 from src.core.models import Entity
 
@@ -112,6 +112,22 @@ class EntityResolutionAgent:
             return 0.0
         return dot / (norm_a * norm_b)
 
+    def _batch_get_embeddings(self, texts: List[str]) -> Dict[str, List[float]]:
+        """Batch fetches embeddings for texts, leveraging cache to minimize round-trips."""
+        if not self._embedding_client or not texts:
+            return {}
+        missing = [t for t in texts if t not in self._embedding_cache]
+        for t in missing:
+            self._get_embedding(t)
+        return {t: self._embedding_cache[t] for t in texts if t in self._embedding_cache}
+        """Fast cosine similarity between two equal-length float vectors."""
+        dot = sum(a * b for a, b in zip(vec_a, vec_b))
+        norm_a = sum(a * a for a in vec_a) ** 0.5
+        norm_b = sum(b * b for b in vec_b) ** 0.5
+        if norm_a == 0 or norm_b == 0:
+            return 0.0
+        return dot / (norm_a * norm_b)
+
     # ------------------------------------------------------------------
     # Text normalisation
     # ------------------------------------------------------------------
@@ -212,11 +228,17 @@ class EntityResolutionAgent:
 
         # Semantic embedding pass for multilingual / transliteration cases
         if self._embedding_client and existing_entities:
-            candidate_vec = self._get_embedding(candidate_name)
+            target_names = [
+                name_to_check
+                for entity in existing_entities
+                for name_to_check in [entity.name] + list(entity.aliases)
+            ]
+            vectors = self._batch_get_embeddings([candidate_name] + target_names)
+            candidate_vec = vectors.get(candidate_name)
             if candidate_vec:
                 for entity in existing_entities:
                     for name_to_check in [entity.name] + list(entity.aliases):
-                        entity_vec = self._get_embedding(name_to_check)
+                        entity_vec = vectors.get(name_to_check)
                         if entity_vec:
                             sem_score = self._cosine_similarity(candidate_vec, entity_vec)
                             if sem_score > highest_score:

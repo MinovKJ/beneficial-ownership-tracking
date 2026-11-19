@@ -73,10 +73,11 @@ class StorageManager:
                         details_json  TEXT    NOT NULL
                     )
                 """)
-                # Prevents duplicate audit rows if save_audit_trail is called twice.
+                # Prevents duplicate audit rows while allowing distinct events in the same millisecond.
+                conn.execute("DROP INDEX IF EXISTS idx_audit_unique")
                 conn.execute("""
                     CREATE UNIQUE INDEX IF NOT EXISTS idx_audit_unique
-                    ON audit_logs(audit_log_id, agent, action, timestamp)
+                    ON audit_logs(audit_log_id, agent, action, timestamp, details_json)
                 """)
                 conn.execute("""
                     CREATE INDEX IF NOT EXISTS idx_audit_log_id
@@ -115,7 +116,11 @@ class StorageManager:
             row = cur.fetchone()
             if not row:
                 return None
-            return VerificationResponse.model_validate_json(row["data_json"])
+            try:
+                return VerificationResponse.model_validate_json(row["data_json"])
+            except Exception as exc:
+                logger.error("Failed to deserialize investigation '%s': %s", investigation_id, exc)
+                return None
 
     def save_audit_trail(self, audit_log_id: str, entries: List[AuditEntry]) -> None:
         """

@@ -146,7 +146,14 @@ class ReportGeneratorAgent:
         else:
             recommendation = ComplianceRecommendation.APPROVE
 
-        ubo_names = [u.name for u in response.ultimate_beneficial_owners] or ["None directly confirmed"]
+        total_ubos = len(response.ultimate_beneficial_owners)
+        if total_ubos == 0:
+            formatted_ubos = "None directly confirmed"
+        elif total_ubos <= 5:
+            formatted_ubos = ", ".join(u.name for u in response.ultimate_beneficial_owners)
+        else:
+            first_five = ", ".join(u.name for u in response.ultimate_beneficial_owners[:5])
+            formatted_ubos = f"{first_five} (and {total_ubos - 5} more)"
 
         exec_summary = (
             f"Investigation for '{response.seed_entity.name}' completed with a risk rating of {risk_level} "
@@ -156,8 +163,8 @@ class ReportGeneratorAgent:
         )
 
         structure_analysis = (
-            f"Identified {len(response.ultimate_beneficial_owners)} Ultimate Beneficial Owner(s): "
-            f"{', '.join(ubo_names)}. "
+            f"Identified {total_ubos} Ultimate Beneficial Owner(s): "
+            f"{formatted_ubos}. "
             f"Graph topology reveals {len(response.risk_flags)} structural anomaly flag(s)."
         )
 

@@ -21,6 +21,10 @@ RUN pip install --no-cache-dir --upgrade pip && \
 COPY src/ /app/src/
 COPY .env.example /app/.env.example
 
+# Create non-root system user and configure permissions
+RUN useradd -m -u 1000 appuser && chown -R appuser:appuser /app
+USER appuser
+
 # Expose API port
 EXPOSE 8000
 

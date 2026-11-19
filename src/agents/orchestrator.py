@@ -1,5 +1,6 @@
 import uuid
 import logging
+import threading
 from collections import deque
 from typing import List, Dict, Set, Optional, Tuple
 
@@ -20,15 +21,18 @@ from src.agents.resolution import EntityResolutionAgent
 from src.agents.graph_memory import GraphMemoryAgent
 from src.agents.risk_scorer import RiskScoringAgent
 from src.agents.guardrails import GuardrailMonitor
+from src.config import settings
 
 logger = logging.getLogger(__name__)
 
 # Hard ceiling on total visited entities to protect against unbounded graph expansion
-MAX_TRAVERSAL_NODES = 500
+MAX_TRAVERSAL_NODES = getattr(settings, "max_traversal_nodes", 500)
 
 
 class OrchestratorAgent:
     """Coordinates multi-agent traversal, entity resolution, risk scoring, and audit logging."""
+
+    _local = threading.local()
 
     def __init__(self, storage=None):
         self.guardrail = GuardrailMonitor()
@@ -36,8 +40,24 @@ class OrchestratorAgent:
         self.resolution = EntityResolutionAgent(confidence_threshold=0.85)
         self.risk_scorer = RiskScoringAgent()
         self.storage = storage
-        self.audit_log: List[AuditEntry] = []
-        self._current_audit_log_id: Optional[str] = None
+
+    @property
+    def audit_log(self) -> List[AuditEntry]:
+        if not hasattr(self._local, "audit_log") or self._local.audit_log is None:
+            self._local.audit_log = []
+        return self._local.audit_log
+
+    @audit_log.setter
+    def audit_log(self, val: List[AuditEntry]) -> None:
+        self._local.audit_log = val
+
+    @property
+    def _current_audit_log_id(self) -> Optional[str]:
+        return getattr(self._local, "current_audit_log_id", None)
+
+    @_current_audit_log_id.setter
+    def _current_audit_log_id(self, val: Optional[str]) -> None:
+        self._local.current_audit_log_id = val
 
     def _log_action(self, agent: str, action: str, details: Dict) -> None:
         """Appends an event to the immutable session audit log and incrementally flushes to storage."""
@@ -101,6 +121,7 @@ class OrchestratorAgent:
         # Initialize Graph Memory with Seed
         graph_memory = GraphMemoryAgent(investigation_id=investigation_id, seed_entity_id=seed_entity.id)
         graph_memory.add_entity(seed_entity)
+        canonical_id_map: Dict[str, str] = {seed_entity.id: seed_entity.id}
 
         self._log_action(
             agent="RegistryCrawler",
@@ -199,16 +220,25 @@ class OrchestratorAgent:
                                 "score": score,
                             },
                         )
+                        canonical_id_map[parent_id] = match.id
+                        canonical_id_map[parent_entity.id] = match.id
                         parent_entity = match
-                        # Rewrite the edge to point to the canonical entity
-                        edge = edge.model_copy(update={"from_entity_id": match.id})
                     else:
                         graph_memory.add_entity(parent_entity)
+                        canonical_id_map[parent_id] = parent_entity.id
+
+                    # Enqueue canonical entity only if not already fully queued/visited
+                    if parent_entity.id not in visited_entities:
+                        queue.append((parent_entity.id, depth + 1))
 
                     visited_entities.add(parent_id)
                     visited_entities.add(parent_entity.id)
-                    # FIX: enqueue the canonical entity's ID (may differ after merge)
-                    queue.append((parent_entity.id, depth + 1))
+
+                # High 5: Ensure both from and to endpoint IDs are mapped to canonical IDs
+                canonical_from = canonical_id_map.get(edge.from_entity_id, edge.from_entity_id)
+                canonical_to = canonical_id_map.get(edge.to_entity_id, edge.to_entity_id)
+                if canonical_from != edge.from_entity_id or canonical_to != edge.to_entity_id:
+                    edge = edge.model_copy(update={"from_entity_id": canonical_from, "to_entity_id": canonical_to})
 
                 # FIX: check add_edge() return value; log audit event on failure
                 added = graph_memory.add_edge(edge)
@@ -286,7 +316,9 @@ class OrchestratorAgent:
         ubos = [
             entity_lookup[nid]
             for nid in active_controllers
-            if nid not in corp_controlled and nid != seed_entity.id
+            if nid not in corp_controlled
+            and nid != seed_entity.id
+            and nx.has_path(nx_graph, source=nid, target=seed_entity.id)
         ]
 
         # 6. Determine Evidence Grade — per-path grading for UBO → seed ownership chains

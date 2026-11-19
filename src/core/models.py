@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 from enum import Enum
 from typing import List, Optional, Dict, Any
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 
 class EntityType(str, Enum):
@@ -81,6 +81,12 @@ class OwnershipEdge(BaseModel):
     citation: Optional[Citation] = Field(None, description="Primary source citation for this relationship")
     evidence_grade: EvidenceGrade = Field(default=EvidenceGrade.EVIDENCE)
 
+    @model_validator(mode="after")
+    def prevent_self_loop(self):
+        if self.from_entity_id == self.to_entity_id:
+            raise ValueError(f"Self-loop edges are not permitted: entity '{self.from_entity_id}' cannot control itself.")
+        return self
+
 
 class InvestigationGraph(BaseModel):
     investigation_id: str
@@ -98,7 +104,13 @@ class AuditEntry(BaseModel):
 
 class VerificationRequest(BaseModel):
     entity_name: str = Field(..., min_length=1, description="Company or person name to investigate")
-    jurisdiction: Optional[str] = Field(None, description="Optional ISO 3166-1 alpha-2 jurisdiction code")
+    jurisdiction: Optional[str] = Field(
+        None,
+        min_length=2,
+        max_length=3,
+        pattern=r"^[A-Za-z]{2,3}$",
+        description="Optional ISO 3166-1 alpha-2 or alpha-3 jurisdiction code"
+    )
     registration_number: Optional[str] = Field(None, description="Official company registration number")
     max_depth: int = Field(default=3, ge=1, le=8, description="Maximum traversal depth (hops)")
 

@@ -1,4 +1,5 @@
 from typing import List, Dict, Any, Optional
+import hashlib
 import uuid
 import logging
 import httpx
@@ -111,6 +112,22 @@ class RegistryCrawlerAgent:
         self._mock_registry_data = self._init_mock_data()
         # In-memory cache for live entities fetched from Companies House or external APIs
         self._live_entity_cache = _GLOBAL_LIVE_ENTITY_CACHE
+        self._http_client: Optional[httpx.Client] = None
+
+    def _get_http_client(self) -> httpx.Client:
+        """Returns a persistent, connection-pooled httpx.Client session."""
+        if self._http_client is None or self._http_client.is_closed:
+            auth = (settings.companies_house_api_key or "", "")
+            self._http_client = httpx.Client(
+                base_url=self.COMPANIES_HOUSE_BASE,
+                auth=auth,
+                timeout=httpx.Timeout(10.0),
+            )
+        return self._http_client
+
+    def close(self) -> None:
+        if self._http_client and not self._http_client.is_closed:
+            self._http_client.close()
 
     def _safe_text(self, value: Optional[str], field_label: str = "field") -> str:
         if not value:
@@ -216,106 +233,105 @@ class RegistryCrawlerAgent:
 
     def _search_companies_house_live(self, query: str) -> List[Entity]:
         try:
-            auth = (settings.companies_house_api_key, "")
-            with httpx.Client(base_url=self.COMPANIES_HOUSE_BASE, auth=auth, timeout=httpx.Timeout(10.0)) as client:
-                res = client.get("/search/companies", params={"q": query, "items_per_page": 5})
-                if res.status_code != 200:
-                    return []
-                items = res.json().get("items", [])
-                results = []
-                for item in items:
-                    comp_num = item.get("company_number")
-                    addr_dict = item.get("address", {})
-                    addr_str = ", ".join(v for v in addr_dict.values() if isinstance(v, str))
-                    results.append(
-                        Entity(
-                            id=f"uk_{comp_num}",
-                            name=self._safe_text(item.get("title", "")),
-                            entity_type=EntityType.COMPANY,
-                            jurisdiction="GB",
-                            registration_number=comp_num,
-                            address=self._safe_text(addr_str) or None,
-                            metadata={"status": item.get("company_status")},
-                        )
+            client = self._get_http_client()
+            res = client.get("/search/companies", params={"q": query, "items_per_page": 5})
+            if res.status_code != 200:
+                return []
+            items = res.json().get("items", [])
+            results = []
+            for item in items:
+                comp_num = item.get("company_number")
+                addr_dict = item.get("address", {})
+                addr_str = ", ".join(v for v in addr_dict.values() if isinstance(v, str))
+                results.append(
+                    Entity(
+                        id=f"uk_{comp_num}",
+                        name=self._safe_text(item.get("title", "")),
+                        entity_type=EntityType.COMPANY,
+                        jurisdiction="GB",
+                        registration_number=comp_num,
+                        address=self._safe_text(addr_str) or None,
+                        metadata={"status": item.get("company_status")},
                     )
-                return results
+                )
+            return results
         except Exception as e:
             logger.warning("Companies House search query failed: %s", e)
             return []
 
     def _fetch_company_profile_live(self, comp_num: str) -> Optional[Entity]:
         try:
-            auth = (settings.companies_house_api_key, "")
-            with httpx.Client(base_url=self.COMPANIES_HOUSE_BASE, auth=auth, timeout=httpx.Timeout(10.0)) as client:
-                res = client.get(f"/company/{comp_num}")
-                if res.status_code != 200:
-                    return None
-                data = res.json()
-                addr_dict = data.get("registered_office_address", {})
-                addr_str = ", ".join(v for v in addr_dict.values() if isinstance(v, str))
-                return Entity(
-                    id=f"uk_{comp_num}",
-                    name=self._safe_text(data.get("company_name", "")),
-                    entity_type=EntityType.COMPANY,
-                    jurisdiction="GB",
-                    registration_number=comp_num,
-                    address=self._safe_text(addr_str) or None,
-                    metadata={"company_status": data.get("company_status")},
-                )
+            client = self._get_http_client()
+            res = client.get(f"/company/{comp_num}")
+            if res.status_code != 200:
+                return None
+            data = res.json()
+            addr_dict = data.get("registered_office_address", {})
+            addr_str = ", ".join(v for v in addr_dict.values() if isinstance(v, str))
+            return Entity(
+                id=f"uk_{comp_num}",
+                name=self._safe_text(data.get("company_name", "")),
+                entity_type=EntityType.COMPANY,
+                jurisdiction="GB",
+                registration_number=comp_num,
+                address=self._safe_text(addr_str) or None,
+                metadata={"company_status": data.get("company_status")},
+            )
         except Exception as e:
             logger.warning("Companies House profile fetch failed: %s", e)
             return None
 
     def _fetch_companies_house_pscs_live(self, comp_num: str, entity_id: str) -> List[OwnershipEdge]:
         try:
-            auth = (settings.companies_house_api_key, "")
-            with httpx.Client(base_url=self.COMPANIES_HOUSE_BASE, auth=auth, timeout=httpx.Timeout(10.0)) as client:
-                res = client.get(f"/company/{comp_num}/persons-with-significant-control")
-                if res.status_code != 200:
-                    return []
-                items = res.json().get("items", [])
-                edges = []
-                for psc in items:
-                    name = psc.get("name", "Unknown PSC")
-                    kind = psc.get("kind", "")
-                    psc_id = f"psc_{psc.get('etag', uuid.uuid4().hex[:8])}"
+            client = self._get_http_client()
+            res = client.get(f"/company/{comp_num}/persons-with-significant-control")
+            if res.status_code != 200:
+                return []
+            items = res.json().get("items", [])
+            edges = []
+            for psc in items:
+                name = psc.get("name", "Unknown PSC")
+                kind = psc.get("kind", "")
+                etag = psc.get("etag", "")
+                name_hash = hashlib.sha256(name.encode("utf-8", errors="ignore")).hexdigest()[:8]
+                psc_id = f"psc_{etag}_{name_hash}" if etag else f"psc_{name_hash}_{uuid.uuid4().hex[:6]}"
 
-                    # Register the PSC entity in the live cache so get_entity_by_id can resolve it
-                    is_individual = "individual" in kind.lower()
-                    addr_dict = psc.get("address", {})
-                    addr_str = ", ".join(v for v in addr_dict.values() if isinstance(v, str))
-                    psc_entity = Entity(
-                        id=psc_id,
-                        name=self._safe_text(name),
-                        entity_type=EntityType.INDIVIDUAL if is_individual else EntityType.COMPANY,
-                        jurisdiction="GB",
-                        address=self._safe_text(addr_str) or None,
-                        metadata={
-                            "kind": kind,
-                            "natures_of_control": psc.get("natures_of_control", []),
-                            "nationality": psc.get("nationality"),
-                            "country_of_residence": psc.get("country_of_residence"),
-                        },
-                    )
-                    self._live_entity_cache[psc_id] = psc_entity
+                # Register the PSC entity in the live cache so get_entity_by_id can resolve it
+                is_individual = "individual" in kind.lower()
+                addr_dict = psc.get("address", {})
+                addr_str = ", ".join(v for v in addr_dict.values() if isinstance(v, str))
+                psc_entity = Entity(
+                    id=psc_id,
+                    name=self._safe_text(name),
+                    entity_type=EntityType.INDIVIDUAL if is_individual else EntityType.COMPANY,
+                    jurisdiction="GB",
+                    address=self._safe_text(addr_str) or None,
+                    metadata={
+                        "kind": kind,
+                        "natures_of_control": psc.get("natures_of_control", []),
+                        "nationality": psc.get("nationality"),
+                        "country_of_residence": psc.get("country_of_residence"),
+                    },
+                )
+                self._live_entity_cache[psc_id] = psc_entity
 
-                    citation = Citation(
-                        source="UK Companies House PSC Register",
-                        url=f"https://find-and-update.company-information.service.gov.uk/company/{comp_num}/persons-with-significant-control",
-                        field="natures_of_control",
-                        document_reference=psc.get("etag"),
-                    )
+                citation = Citation(
+                    source="UK Companies House PSC Register",
+                    url=f"https://find-and-update.company-information.service.gov.uk/company/{comp_num}/persons-with-significant-control",
+                    field="natures_of_control",
+                    document_reference=psc.get("etag"),
+                )
 
-                    edge = OwnershipEdge(
-                        from_entity_id=psc_id,
-                        to_entity_id=entity_id,
-                        relationship=RelationshipType.BENEFICIAL_OWNER if "individual" in kind else RelationshipType.SHAREHOLDER,
-                        confidence=0.98,
-                        citation=citation,
-                        evidence_grade=EvidenceGrade.EVIDENCE,
-                    )
-                    edges.append(self.guardrail.validate_edge(edge))
-                return edges
+                edge = OwnershipEdge(
+                    from_entity_id=psc_id,
+                    to_entity_id=entity_id,
+                    relationship=RelationshipType.BENEFICIAL_OWNER if "individual" in kind else RelationshipType.SHAREHOLDER,
+                    confidence=0.98,
+                    citation=citation,
+                    evidence_grade=EvidenceGrade.EVIDENCE,
+                )
+                edges.append(self.guardrail.validate_edge(edge))
+            return edges
         except Exception as e:
             logger.warning("Companies House PSC query failed: %s", e)
             return []

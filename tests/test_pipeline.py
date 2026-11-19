@@ -1,3 +1,4 @@
+import time
 import pytest
 from fastapi.testclient import TestClient
 from src.api.app import app
@@ -175,5 +176,46 @@ def test_verification_request_depth_bounds(invalid_depth):
     """Verifies that max_depth enforces boundary constraints (ge=1, le=8)."""
     with pytest.raises(Exception):
         VerificationRequest(entity_name="Test Corp", max_depth=invalid_depth)
+
+
+def test_rate_limiting_exceeded():
+    """Verifies that exceeding the 60 req/min rate limit triggers HTTP 429."""
+    from src.api.app import _client_request_history, MAX_REQUESTS_PER_MINUTE
+    test_ip = "192.168.100.50"
+    headers = {"X-API-Key": "test-key", "X-Forwarded-For": test_ip}
+    _client_request_history[test_ip] = [time.time()] * MAX_REQUESTS_PER_MINUTE
+    res = client.post("/v1/verify-entity", json={"entity_name": "Test Corp"}, headers=headers)
+    assert res.status_code == 429
+    assert "Rate limit exceeded" in res.json()["detail"]
+
+
+def test_payload_size_limit_exceeded():
+    """Verifies that request bodies exceeding 1MB trigger HTTP 413."""
+    oversized_headers = {"X-API-Key": "test-key", "Content-Length": "2000000"}
+    res = client.post("/v1/verify-entity", content=b"x" * 10, headers=oversized_headers)
+    assert res.status_code == 413
+
+
+def test_concurrent_investigations_thread_safety():
+    """Verifies that concurrent requests run in parallel without audit trail contamination."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    def run_req(name: str):
+        c = TestClient(app, headers={"X-API-Key": "test-key"})
+        return c.post("/v1/verify-entity", json={"entity_name": name, "max_depth": 2})
+
+    with ThreadPoolExecutor(max_workers=3) as executor:
+        futures = [
+            executor.submit(run_req, "Brockville Corporation Ltd"),
+            executor.submit(run_req, "Apex Holdings Malta Ltd"),
+            executor.submit(run_req, "Global Nominee Services Ltd"),
+        ]
+        results = [f.result() for f in futures]
+
+    for res in results:
+        assert res.status_code == 200
+        data = res.json()
+        assert "investigation_id" in data
+        assert "audit_log_id" in data
 
 

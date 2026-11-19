@@ -26,6 +26,10 @@ class Settings(BaseSettings):
     # Database storage
     database_path: str = "investigations.db"
 
+    # Investigation & Risk Settings
+    secrecy_jurisdictions: Optional[str] = None
+    max_traversal_nodes: int = 500
+
     # Server
     api_host: str = "0.0.0.0"
     api_port: int = 8000
