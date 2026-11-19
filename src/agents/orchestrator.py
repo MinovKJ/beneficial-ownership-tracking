@@ -23,24 +23,37 @@ from src.agents.guardrails import GuardrailMonitor
 
 logger = logging.getLogger(__name__)
 
+# Hard ceiling on total visited entities to protect against unbounded graph expansion
+MAX_TRAVERSAL_NODES = 500
+
 
 class OrchestratorAgent:
     """Coordinates multi-agent traversal, entity resolution, risk scoring, and audit logging."""
 
-    def __init__(self):
+    def __init__(self, storage=None):
         self.guardrail = GuardrailMonitor()
         self.crawler = RegistryCrawlerAgent(guardrail_monitor=self.guardrail)
         self.resolution = EntityResolutionAgent(confidence_threshold=0.85)
         self.risk_scorer = RiskScoringAgent()
+        self.storage = storage
         self.audit_log: List[AuditEntry] = []
+        self._current_audit_log_id: Optional[str] = None
 
     def _log_action(self, agent: str, action: str, details: Dict) -> None:
-        """Appends an event to the immutable session audit log."""
-        self.audit_log.append(AuditEntry(agent=agent, action=action, details=details))
+        """Appends an event to the immutable session audit log and incrementally flushes to storage."""
+        entry = AuditEntry(agent=agent, action=action, details=details)
+        self.audit_log.append(entry)
+        if self.storage and self._current_audit_log_id:
+            try:
+                self.storage.save_audit_trail(self._current_audit_log_id, [entry])
+            except Exception as exc:
+                logger.debug("Failed incremental audit log flush: %s", exc)
 
     def run_investigation(self, request: VerificationRequest) -> VerificationResponse:
         """Executes a full multi-hop beneficial ownership investigation."""
         investigation_id = f"inv_{uuid.uuid4().hex[:12]}"
+        self._current_audit_log_id = f"audit_{investigation_id}"
+        self.audit_log.clear()
 
         self._log_action(
             agent="Orchestrator",
@@ -53,6 +66,7 @@ class OrchestratorAgent:
         )
 
         runtime_risk_flags: Set[RiskFlag] = set()
+        injection_count = 0
 
         # 1. Search for Seed Entity
         # FIX: enforce read-only boundary on all crawler actions
@@ -60,10 +74,16 @@ class OrchestratorAgent:
         clean_seed_query, seed_injection_flag = self.guardrail.sanitize_text(request.entity_name)
         if seed_injection_flag:
             runtime_risk_flags.add(RiskFlag.PROMPT_INJECTION_DETECTED)
+            injection_count += 1
             self._log_action(
                 agent="GuardrailMonitor",
                 action="INJECTION_DETECTED_SEED_QUERY",
                 details={"query": request.entity_name},
+            )
+            self._log_action(
+                agent="GuardrailMonitor",
+                action="INJECTION_ATTEMPT_RECORDED",
+                details={"attempt_number": injection_count, "target": "seed_query", "query": request.entity_name},
             )
 
         seed_candidates = self.crawler.search_entity(clean_seed_query, request.jurisdiction)
@@ -97,6 +117,16 @@ class OrchestratorAgent:
         visited_edges: Set[Tuple[str, str, str]] = set()
 
         while queue:
+            # High 8: Bound BFS fan-out by node count
+            if len(visited_entities) >= MAX_TRAVERSAL_NODES:
+                logger.warning("BFS traversal reached MAX_TRAVERSAL_NODES limit (%d). Aborting expansion.", MAX_TRAVERSAL_NODES)
+                self._log_action(
+                    agent="Orchestrator",
+                    action="TRAVERSAL_NODE_LIMIT_REACHED",
+                    details={"limit": MAX_TRAVERSAL_NODES, "visited_count": len(visited_entities)},
+                )
+                break
+
             current_id, depth = queue.popleft()
             if depth >= request.max_depth:
                 continue
@@ -139,10 +169,16 @@ class OrchestratorAgent:
                     validated_entity_name, injection_flag = self.guardrail.sanitize_text(parent_entity.name)
                     if injection_flag:
                         runtime_risk_flags.add(RiskFlag.PROMPT_INJECTION_DETECTED)
+                        injection_count += 1
                         self._log_action(
                             agent="GuardrailMonitor",
                             action="INJECTION_DETECTED_ENTITY_NAME",
                             details={"entity_id": parent_id, "original": parent_entity.name},
+                        )
+                        self._log_action(
+                            agent="GuardrailMonitor",
+                            action="INJECTION_ATTEMPT_RECORDED",
+                            details={"attempt_number": injection_count, "target": "entity_name", "entity_id": parent_id},
                         )
                         parent_entity = parent_entity.model_copy(update={"name": validated_entity_name})
 
@@ -259,7 +295,7 @@ class OrchestratorAgent:
         critical_chain_edges: Set[Tuple[str, str]] = set()
         for ubo in ubos:
             try:
-                paths = list(nx.all_simple_paths(nx_graph, source=ubo.id, target=seed_entity.id))
+                paths = list(nx.all_simple_paths(nx_graph, source=ubo.id, target=seed_entity.id, cutoff=request.max_depth))
                 for path in paths:
                     for i in range(len(path) - 1):
                         critical_chain_edges.add((path[i], path[i + 1]))

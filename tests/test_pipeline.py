@@ -31,9 +31,13 @@ def test_orchestrator_panama_leak_traversal():
     assert response.investigation_id.startswith("inv_")
     assert response.seed_entity.name == "Brockville Corporation Ltd"
 
-    # Verify graph traversal populated nodes and edges
+    # Verify graph traversal populated nodes and edges with specific expected entities
     assert len(response.ownership_graph.nodes) >= 3
     assert len(response.ownership_graph.edges) >= 2
+    node_names = {node.name for node in response.ownership_graph.nodes}
+    assert "Brockville Corporation Ltd" in node_names
+    assert "Global Nominee Services Ltd" in node_names
+    assert "Johan A. Smyth" in node_names
 
     # Verify risk flags triggered by circular loop and nominee factory
     assert RiskFlag.NOMINEE_FACTORY in response.risk_flags
@@ -158,5 +162,18 @@ def test_crawler_live_psc_caching():
     assert retrieved is not None
     assert retrieved.name == "Sir Arthur Conan"
     assert retrieved.entity_type == EntityType.INDIVIDUAL
+
+
+def test_api_audit_not_found():
+    """Verifies that requesting a nonexistent audit trail returns a 404."""
+    response = client.get("/v1/audit/nonexistent_audit_log_9999")
+    assert response.status_code == 404
+
+
+@pytest.mark.parametrize("invalid_depth", [0, -1, 9, 50])
+def test_verification_request_depth_bounds(invalid_depth):
+    """Verifies that max_depth enforces boundary constraints (ge=1, le=8)."""
+    with pytest.raises(Exception):
+        VerificationRequest(entity_name="Test Corp", max_depth=invalid_depth)
 
 

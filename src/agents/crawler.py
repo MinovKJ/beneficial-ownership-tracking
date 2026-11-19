@@ -9,6 +9,93 @@ from src.config import settings
 
 logger = logging.getLogger(__name__)
 
+# Shared module-level cache for live entities fetched from Companies House or external APIs
+_GLOBAL_LIVE_ENTITY_CACHE: Dict[str, Entity] = {}
+
+# Canonical Mock Registry Datasets defined once at module level to avoid repeated allocation
+MOCK_REGISTRY_DATA: Dict[str, Any] = {
+    "comp_brockville_bvi": {
+        "name": "Brockville Corporation Ltd",
+        "entity_type": EntityType.COMPANY,
+        "jurisdiction": "VG",
+        "registration_number": "BVI-1049281",
+        "address": "PO Box 146, Road Town, Tortola, British Virgin Islands",
+        "aliases": ["Brockville Corp BVI", "Brockville Holdings"],
+        "links": [
+            {
+                "controller_id": "comp_nominee_services_ltd",
+                "relationship": RelationshipType.NOMINEE,
+                "percentage": 0.0,
+                "source": "BVI Financial Services Commission",
+                "url": "https://bvifsc.vg/registry/1049281",
+                "field": "register_of_directors",
+                "document_reference": "DIR-2021-08-01",
+            },
+            {
+                "controller_id": "person_johan_smyth",
+                "relationship": RelationshipType.BENEFICIAL_OWNER,
+                "percentage": 100.0,
+                "source": "ICIJ Offshore Leaks - Panama Papers",
+                "url": "https://offshoreleaks.icij.org/nodes/1049281",
+                "field": "beneficial_owner_disclosure",
+                "document_reference": "PAN-LEAK-99214",
+            },
+            {
+                "controller_id": "comp_apex_holdings_mt",
+                "relationship": RelationshipType.SHAREHOLDER,
+                "percentage": 49.0,
+                "source": "BVI Financial Services Commission",
+                "url": "https://bvifsc.vg/registry/1049281",
+                "field": "register_of_members",
+                "document_reference": "SHR-2023-01-15",
+            },
+        ],
+    },
+    "comp_nominee_services_ltd": {
+        "name": "Global Nominee Services Ltd",
+        "entity_type": EntityType.COMPANY,
+        "jurisdiction": "CY",
+        "registration_number": "HE-49201",
+        "address": "12 Esperidon Street, Nicosia, Cyprus",
+        "metadata": {"corporate_director_count": 842},
+        "links": [],
+    },
+    "person_johan_smyth": {
+        "name": "Johan A. Smyth",
+        "entity_type": EntityType.INDIVIDUAL,
+        "jurisdiction": "GB",
+        "aliases": ["John A. Smith", "J. A. Smyth", "Johann Smyth"],
+        "links": [],
+    },
+    "comp_apex_holdings_mt": {
+        "name": "Apex Holdings Malta Ltd",
+        "entity_type": EntityType.COMPANY,
+        "jurisdiction": "MT",
+        "registration_number": "C-89211",
+        "address": "Palazzo Marina, Valletta, Malta",
+        "links": [
+            {
+                "controller_id": "person_johan_smyth",
+                "relationship": RelationshipType.SHAREHOLDER,
+                "percentage": 49.0,
+                "source": "Malta Business Registry",
+                "url": "https://registry.mbr.mt/company/C89211",
+                "field": "shareholder_register",
+                "document_reference": "SHR-2022-04-12",
+            },
+            {
+                "controller_id": "comp_brockville_bvi",
+                "relationship": RelationshipType.SHAREHOLDER,
+                "percentage": 51.0,
+                "source": "Malta Business Registry",
+                "url": "https://registry.mbr.mt/company/C89211",
+                "field": "shareholding_breakdown",
+                "document_reference": "SHR-2022-04-12",
+            },
+        ],
+    },
+}
+
 
 class RegistryCrawlerAgent:
     """
@@ -23,7 +110,7 @@ class RegistryCrawlerAgent:
         self.guardrail = guardrail_monitor or GuardrailMonitor()
         self._mock_registry_data = self._init_mock_data()
         # In-memory cache for live entities fetched from Companies House or external APIs
-        self._live_entity_cache: Dict[str, Entity] = {}
+        self._live_entity_cache = _GLOBAL_LIVE_ENTITY_CACHE
 
     def _safe_text(self, value: Optional[str], field_label: str = "field") -> str:
         if not value:
@@ -76,16 +163,26 @@ class RegistryCrawlerAgent:
     def fetch_ownership_links(self, entity_id: str) -> List[OwnershipEdge]:
         """Fetches all declared shareholders, directors, and beneficial owners for an entity."""
         edges: List[OwnershipEdge] = []
+        seen_edge_keys = set()
 
         # 1. Live UK Companies House PSC query
         if settings.companies_house_api_key and entity_id.startswith("uk_"):
             comp_num = entity_id.replace("uk_", "")
-            edges.extend(self._fetch_companies_house_pscs_live(comp_num, entity_id))
+            for edge in self._fetch_companies_house_pscs_live(comp_num, entity_id):
+                key = (edge.from_entity_id, edge.to_entity_id, edge.relationship.value)
+                if key not in seen_edge_keys:
+                    seen_edge_keys.add(key)
+                    edges.append(edge)
 
         # 2. Mock / offline dataset links
         data = self._mock_registry_data.get(entity_id)
         if data:
             for link in data.get("links", []):
+                key = (link["controller_id"], entity_id, link["relationship"].value if hasattr(link["relationship"], "value") else str(link["relationship"]))
+                if key in seen_edge_keys:
+                    continue
+                seen_edge_keys.add(key)
+
                 sanitized_field, _ = self.guardrail.sanitize_text(link.get("field", "registry_filing"))
                 sanitized_source, _ = self.guardrail.sanitize_text(link.get("source", "Corporate Registry"))
                 sanitized_url = self._safe_text(link.get("url"), "url")
@@ -120,7 +217,7 @@ class RegistryCrawlerAgent:
     def _search_companies_house_live(self, query: str) -> List[Entity]:
         try:
             auth = (settings.companies_house_api_key, "")
-            with httpx.Client(base_url=self.COMPANIES_HOUSE_BASE, auth=auth, timeout=8.0) as client:
+            with httpx.Client(base_url=self.COMPANIES_HOUSE_BASE, auth=auth, timeout=httpx.Timeout(10.0)) as client:
                 res = client.get("/search/companies", params={"q": query, "items_per_page": 5})
                 if res.status_code != 200:
                     return []
@@ -149,7 +246,7 @@ class RegistryCrawlerAgent:
     def _fetch_company_profile_live(self, comp_num: str) -> Optional[Entity]:
         try:
             auth = (settings.companies_house_api_key, "")
-            with httpx.Client(base_url=self.COMPANIES_HOUSE_BASE, auth=auth, timeout=8.0) as client:
+            with httpx.Client(base_url=self.COMPANIES_HOUSE_BASE, auth=auth, timeout=httpx.Timeout(10.0)) as client:
                 res = client.get(f"/company/{comp_num}")
                 if res.status_code != 200:
                     return None
@@ -172,7 +269,7 @@ class RegistryCrawlerAgent:
     def _fetch_companies_house_pscs_live(self, comp_num: str, entity_id: str) -> List[OwnershipEdge]:
         try:
             auth = (settings.companies_house_api_key, "")
-            with httpx.Client(base_url=self.COMPANIES_HOUSE_BASE, auth=auth, timeout=8.0) as client:
+            with httpx.Client(base_url=self.COMPANIES_HOUSE_BASE, auth=auth, timeout=httpx.Timeout(10.0)) as client:
                 res = client.get(f"/company/{comp_num}/persons-with-significant-control")
                 if res.status_code != 200:
                     return []
@@ -228,10 +325,30 @@ class RegistryCrawlerAgent:
     # ------------------------------------------------------------------
 
     def _build_entity(self, entity_id: str, data: Dict[str, Any]) -> Entity:
+        raw_type = data.get("entity_type")
+        if isinstance(raw_type, EntityType):
+            ent_type = raw_type
+        elif isinstance(raw_type, str):
+            try:
+                ent_type = EntityType(raw_type.lower())
+            except ValueError:
+                logger.warning(
+                    "Unmapped entity_type '%s' for entity '%s', defaulting to UNKNOWN",
+                    raw_type,
+                    entity_id,
+                )
+                ent_type = EntityType.UNKNOWN
+        else:
+            logger.warning(
+                "Missing or non-string entity_type for entity '%s', defaulting to UNKNOWN",
+                entity_id,
+            )
+            ent_type = EntityType.UNKNOWN
+
         return Entity(
             id=entity_id,
             name=self._safe_text(data["name"], "name") or data["name"],
-            entity_type=data["entity_type"],
+            entity_type=ent_type,
             jurisdiction=data.get("jurisdiction"),
             registration_number=data.get("registration_number"),
             address=self._safe_text(data.get("address"), "address") or None,
@@ -240,85 +357,4 @@ class RegistryCrawlerAgent:
         )
 
     def _init_mock_data(self) -> Dict[str, Any]:
-        return {
-            "comp_brockville_bvi": {
-                "name": "Brockville Corporation Ltd",
-                "entity_type": EntityType.COMPANY,
-                "jurisdiction": "VG",
-                "registration_number": "BVI-1049281",
-                "address": "PO Box 146, Road Town, Tortola, British Virgin Islands",
-                "aliases": ["Brockville Corp BVI", "Brockville Holdings"],
-                "links": [
-                    {
-                        "controller_id": "comp_nominee_services_ltd",
-                        "relationship": RelationshipType.NOMINEE,
-                        "percentage": 0.0,
-                        "source": "BVI Financial Services Commission",
-                        "url": "https://bvifsc.vg/registry/1049281",
-                        "field": "register_of_directors",
-                        "document_reference": "DIR-2021-08-01",
-                    },
-                    {
-                        "controller_id": "person_johan_smyth",
-                        "relationship": RelationshipType.BENEFICIAL_OWNER,
-                        "percentage": 100.0,
-                        "source": "ICIJ Offshore Leaks - Panama Papers",
-                        "url": "https://offshoreleaks.icij.org/nodes/1049281",
-                        "field": "beneficial_owner_disclosure",
-                        "document_reference": "PAN-LEAK-99214",
-                    },
-                    {
-                        "controller_id": "comp_apex_holdings_mt",
-                        "relationship": RelationshipType.SHAREHOLDER,
-                        "percentage": 49.0,
-                        "source": "BVI Financial Services Commission",
-                        "url": "https://bvifsc.vg/registry/1049281",
-                        "field": "register_of_members",
-                        "document_reference": "SHR-2023-01-15",
-                    },
-                ],
-            },
-            "comp_nominee_services_ltd": {
-                "name": "Global Nominee Services Ltd",
-                "entity_type": EntityType.COMPANY,
-                "jurisdiction": "CY",
-                "registration_number": "HE-49201",
-                "address": "12 Esperidon Street, Nicosia, Cyprus",
-                "metadata": {"corporate_director_count": 842},
-                "links": [],
-            },
-            "person_johan_smyth": {
-                "name": "Johan A. Smyth",
-                "entity_type": EntityType.INDIVIDUAL,
-                "jurisdiction": "GB",
-                "aliases": ["John A. Smith", "J. A. Smyth", "Johann Smyth"],
-                "links": [],
-            },
-            "comp_apex_holdings_mt": {
-                "name": "Apex Holdings Malta Ltd",
-                "entity_type": EntityType.COMPANY,
-                "jurisdiction": "MT",
-                "registration_number": "C-89211",
-                "address": "Palazzo Marina, Valletta, Malta",
-                "links": [
-                    {
-                        "controller_id": "person_johan_smyth",
-                        "relationship": RelationshipType.SHAREHOLDER,
-                        "percentage": 49.0,
-                        "source": "Malta Business Registry",
-                        "url": "https://registry.mbr.mt/company/C89211",
-                        "field": "shareholder_register",
-                        "document_reference": "SHR-2022-04-12",
-                    },
-                    {
-                        "controller_id": "comp_brockville_bvi",
-                        "relationship": RelationshipType.SHAREHOLDER,
-                        "percentage": 51.0,
-                        "source": "Malta Business Registry",
-                        "url": "https://registry.mbr.mt/company/C89211",
-                        "field": "shareholding_breakdown",
-                        "document_reference": "SHR-2022-04-12",
-                    },
-                ],
-            },
-        }
+        return MOCK_REGISTRY_DATA

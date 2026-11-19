@@ -81,6 +81,11 @@ def test_storage_save_and_retrieve_audit_trail():
         # Non-existent audit ID returns empty list
         assert storage.get_audit_trail("unknown_audit") == []
 
+        # Pagination test
+        paged = storage.get_audit_trail("audit_123", limit=1, offset=1)
+        assert len(paged) == 1
+        assert paged[0].agent == "RegistryCrawler"
+
         # Idempotency check: saving the same entries again must not create duplicates
         storage.save_audit_trail("audit_123", entries)
         retrieved_again = storage.get_audit_trail("audit_123")

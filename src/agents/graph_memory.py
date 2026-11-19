@@ -27,22 +27,43 @@ class GraphMemoryAgent:
         """
         Adds a directed relationship edge to the graph.
         Enforces that edge citations are present.
+        If an edge with the same (from, to, relationship) exists, merges by retaining
+        the higher confidence and superior evidence grade.
         """
         # Node must exist or be registered
         if edge.from_entity_id not in self._entities or edge.to_entity_id not in self._entities:
             return False
 
-        # Store edge attribute
         edge_key = (edge.from_entity_id, edge.to_entity_id, edge.relationship.value)
-        self._edges[edge_key] = edge
+        existing = self._edges.get(edge_key)
+
+        if existing:
+            # Upgrade evidence grade if incoming is EVIDENCE and existing is not
+            better_grade = (
+                edge.evidence_grade == EvidenceGrade.EVIDENCE
+                and existing.evidence_grade != EvidenceGrade.EVIDENCE
+            )
+            higher_conf = edge.confidence > existing.confidence
+            if better_grade or higher_conf:
+                pct = edge.ownership_percentage if edge.ownership_percentage is not None else existing.ownership_percentage
+                edge_to_store = edge.model_copy(update={"ownership_percentage": pct})
+            else:
+                pct = existing.ownership_percentage if existing.ownership_percentage is not None else edge.ownership_percentage
+                edge_to_store = existing.model_copy(update={"ownership_percentage": pct})
+        else:
+            edge_to_store = edge
+
+        # Keep internal dict and NetworkX graph in atomic synchronisation
+        self._edges[edge_key] = edge_to_store
         self.graph.add_edge(
-            edge.from_entity_id,
-            edge.to_entity_id,
-            relationship=edge.relationship.value,
-            percentage=edge.ownership_percentage,
-            confidence=edge.confidence,
-            has_citation=bool(edge.citation and edge.citation.source),
-            evidence_grade=edge.evidence_grade.value
+            edge_to_store.from_entity_id,
+            edge_to_store.to_entity_id,
+            relationship=edge_to_store.relationship.value,
+            percentage=edge_to_store.ownership_percentage,
+            confidence=edge_to_store.confidence,
+            has_citation=bool(edge_to_store.citation and edge_to_store.citation.source),
+            evidence_grade=edge_to_store.evidence_grade.value,
+            edge_data=edge_to_store,
         )
         return True
 
@@ -56,10 +77,18 @@ class GraphMemoryAgent:
         return list(self._edges.values())
 
     def find_controllers(self, entity_id: str) -> List[str]:
-        """Finds direct controlling entities (in-edges in the directed ownership graph)."""
+        """Finds direct controlling entity IDs (in-edges in the directed ownership graph)."""
         if entity_id not in self.graph:
             return []
         return list(self.graph.predecessors(entity_id))
+
+    def find_controller_entities(self, entity_id: str) -> List[Entity]:
+        """Finds direct controlling Entity objects."""
+        return [
+            self._entities[cid]
+            for cid in self.find_controllers(entity_id)
+            if cid in self._entities
+        ]
 
     def export_graph(self) -> InvestigationGraph:
         """Serializes current graph state into an InvestigationGraph model."""

@@ -1,10 +1,28 @@
 import logging
 from pydantic import BaseModel, Field
+from tenacity import retry, stop_after_attempt, wait_exponential
 
 from src.core.models import VerificationResponse, EvidenceGrade, ComplianceRecommendation
 from src.config import settings
 
 logger = logging.getLogger(__name__)
+
+# Maximum characters allowed in Gemini prompt before falling back to rule-based summary
+MAX_PROMPT_CHAR_LIMIT = 30_000
+
+
+@retry(
+    stop=stop_after_attempt(3),
+    wait=wait_exponential(multiplier=1, min=1, max=10),
+    reraise=True,
+)
+def _call_gemini_api_with_retry(client, model: str, contents: str, config):
+    """Executes Gemini content generation with exponential-backoff retry."""
+    return client.models.generate_content(
+        model=model,
+        contents=contents,
+        config=config,
+    )
 
 
 class ComplianceSummary(BaseModel):
@@ -56,6 +74,18 @@ class ReportGeneratorAgent:
     def _generate_with_gemini(self, response: VerificationResponse) -> ComplianceSummary:
         from google.genai import types  # type: ignore
 
+        # High 15: Summarise/trim nodes and edges rather than passing full raw graph dumps
+        sample_nodes = [
+            f"- {n.name} ({n.entity_type.value}, {n.jurisdiction or 'N/A'})"
+            for n in response.ownership_graph.nodes[:30]
+        ]
+        sample_edges = [
+            f"- {e.from_entity_id} -> {e.to_entity_id} [{e.relationship.value}, {e.ownership_percentage or 0}%]"
+            for e in response.ownership_graph.edges[:30]
+        ]
+        nodes_summary = "\n        ".join(sample_nodes) or "None"
+        edges_summary = "\n        ".join(sample_edges) or "None"
+
         prompt = f"""
         You are a Senior Anti-Money Laundering (AML) Compliance Officer conducting a KYB review.
         Analyse the following beneficial ownership investigation and produce a structured compliance report.
@@ -65,7 +95,11 @@ class ReportGeneratorAgent:
         Risk Flags     : {[f.value for f in response.risk_flags]}
         Identified UBOs: {[u.name for u in response.ultimate_beneficial_owners]}
         Evidence Grade : {response.evidence_grade.value}
-        Graph Size     : {len(response.ownership_graph.nodes)} nodes, {len(response.ownership_graph.edges)} edges
+        Graph Summary  : {len(response.ownership_graph.nodes)} nodes, {len(response.ownership_graph.edges)} edges
+        Sample Nodes   :
+        {nodes_summary}
+        Sample Edges   :
+        {edges_summary}
 
         Base your recommendation strictly on the risk score:
         - Score >= 0.6  → ENHANCED_DUE_DILIGENCE
@@ -76,7 +110,18 @@ class ReportGeneratorAgent:
         Do not introduce facts not present in the graph data above.
         """
 
-        result = self._gemini_client.models.generate_content(
+        # Med 29: Token / character estimate guard before calling generate_content
+        if len(prompt) > MAX_PROMPT_CHAR_LIMIT:
+            logger.warning(
+                "Prompt character length (%d) exceeds limit (%d). Falling back to rule-based generation.",
+                len(prompt),
+                MAX_PROMPT_CHAR_LIMIT,
+            )
+            return self._generate_rule_based(response)
+
+        # Critical 5: call with exponential retry
+        result = _call_gemini_api_with_retry(
+            self._gemini_client,
             model="gemini-2.0-flash",
             contents=prompt,
             config=types.GenerateContentConfig(

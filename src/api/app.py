@@ -1,8 +1,13 @@
+import asyncio
 import logging
+import time
 import uuid
-from typing import Dict, Any, List
+from collections import defaultdict
+from contextlib import asynccontextmanager
+from threading import Lock
+from typing import Dict, Any, List, Optional
 
-from fastapi import FastAPI, HTTPException, Security, status
+from fastapi import FastAPI, HTTPException, Security, Depends, Request, Response, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security.api_key import APIKeyHeader
 
@@ -15,11 +20,62 @@ from src.agents.report_generator import ReportGeneratorAgent, ComplianceSummary
 
 logger = logging.getLogger(__name__)
 
+# Request payload ceiling: 1 MB
+MAX_REQUEST_BODY_BYTES = 1_048_576
+
+# Rate limiting configuration: 60 requests per minute per IP
+_rate_limit_lock = Lock()
+_client_request_history: Dict[str, List[float]] = defaultdict(list)
+RATE_LIMIT_WINDOW = 60.0
+MAX_REQUESTS_PER_MINUTE = 60
+
+
+def _check_rate_limit(request: Request):
+    """Enforces per-IP sliding window rate limiting."""
+    client_ip = request.client.host if request.client else "127.0.0.1"
+    now = time.time()
+    with _rate_limit_lock:
+        timestamps = [t for t in _client_request_history[client_ip] if now - t < RATE_LIMIT_WINDOW]
+        if len(timestamps) >= MAX_REQUESTS_PER_MINUTE:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="Rate limit exceeded. Maximum 60 verification requests per minute.",
+            )
+        timestamps.append(now)
+        _client_request_history[client_ip] = timestamps
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """Lifespan manager that initialises shared state without crashing on module import."""
+    if settings.environment.lower() == "production" and not settings.api_secret_key:
+        raise RuntimeError("Server configuration error: API_SECRET_KEY must be set in production mode.")
+    app.state.storage = StorageManager()
+    app.state.report_agent = ReportGeneratorAgent()
+    app.state.orchestrator = OrchestratorAgent(storage=app.state.storage)
+    yield
+
+
 app = FastAPI(
     title="Beneficial Ownership Intelligence API",
     description="Automated KYB infrastructure with multi-agent beneficial ownership traversal and citation grounding.",
     version="0.1.0",
+    lifespan=lifespan,
 )
+
+# ---------------------------------------------------------------------------
+# Request Size Limit Middleware
+# ---------------------------------------------------------------------------
+@app.middleware("http")
+async def limit_request_size_middleware(request: Request, call_next):
+    content_length = request.headers.get("content-length")
+    if content_length and int(content_length) > MAX_REQUEST_BODY_BYTES:
+        return Response(
+            content='{"detail": "Request payload exceeds size limit (1MB)."}',
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            media_type="application/json",
+        )
+    return await call_next(request)
 
 # ---------------------------------------------------------------------------
 # CORS Configuration
@@ -47,6 +103,11 @@ _api_key_header = APIKeyHeader(name="X-API-Key", auto_error=False)
 def _require_api_key(api_key: str = Security(_api_key_header)) -> str:
     """Validates the X-API-Key header against the configured secret."""
     if not settings.api_secret_key:
+        if settings.environment.lower() == "production":
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="Server configuration error: API_SECRET_KEY must be set in production.",
+            )
         logger.warning("API_SECRET_KEY is not set — authentication is disabled in dev mode.")
         return "unauthenticated"
     if not GuardrailMonitor.compare_secrets(api_key or "", settings.api_secret_key):
@@ -59,10 +120,33 @@ def _require_api_key(api_key: str = Security(_api_key_header)) -> str:
 
 
 # ---------------------------------------------------------------------------
-# Persistent Storage & Agents
+# Persistent Storage & Agent Dependency Inversion
 # ---------------------------------------------------------------------------
-storage = StorageManager()
-report_agent = ReportGeneratorAgent()
+def get_storage() -> StorageManager:
+    if not hasattr(app.state, "storage") or app.state.storage is None:
+        app.state.storage = StorageManager()
+    return app.state.storage
+
+
+def get_report_agent() -> ReportGeneratorAgent:
+    if not hasattr(app.state, "report_agent") or app.state.report_agent is None:
+        app.state.report_agent = ReportGeneratorAgent()
+    return app.state.report_agent
+
+
+def get_orchestrator(storage: StorageManager = Depends(get_storage)) -> OrchestratorAgent:
+    if not hasattr(app.state, "orchestrator") or app.state.orchestrator is None:
+        app.state.orchestrator = OrchestratorAgent(storage=storage)
+    return app.state.orchestrator
+
+
+def __getattr__(name: str):
+    """Provides backward compatibility for module-level access to storage or report_agent."""
+    if name == "storage":
+        return get_storage()
+    if name == "report_agent":
+        return get_report_agent()
+    raise AttributeError(f"module '{__name__}' has no attribute '{name}'")
 
 
 @app.get("/v1/health", tags=["System"])
@@ -83,14 +167,17 @@ def health_check() -> Dict[str, Any]:
 def verify_entity(
     request: VerificationRequest,
     _api_key: str = Security(_require_api_key),
+    _rate_limit: None = Depends(_check_rate_limit),
+    orchestrator: OrchestratorAgent = Depends(get_orchestrator),
+    storage: StorageManager = Depends(get_storage),
 ) -> VerificationResponse:
     """
     Initiates an automated multi-hop beneficial ownership investigation for a target entity.
     Returns the resolved ownership graph, topological risk score, and citation audit trail.
     """
     correlation_id = uuid.uuid4().hex[:12]
+    logger.info("Investigation requested [correlation_id=%s] for entity: %s", correlation_id, request.entity_name)
     try:
-        orchestrator = OrchestratorAgent()
         response = orchestrator.run_investigation(request)
 
         # Persist to SQLite
@@ -114,6 +201,7 @@ def verify_entity(
 def get_investigation(
     investigation_id: str,
     _api_key: str = Security(_require_api_key),
+    storage: StorageManager = Depends(get_storage),
 ) -> VerificationResponse:
     """Retrieves an existing investigation report by ID from persistent storage."""
     record = storage.get_investigation(investigation_id)
@@ -130,9 +218,11 @@ def get_investigation(
     response_model=ComplianceSummary,
     tags=["Investigation"],
 )
-def get_investigation_report(
+async def get_investigation_report(
     investigation_id: str,
     _api_key: str = Security(_require_api_key),
+    storage: StorageManager = Depends(get_storage),
+    report_agent: ReportGeneratorAgent = Depends(get_report_agent),
 ) -> ComplianceSummary:
     """Generates a structured KYB compliance summary report with inline recommendations."""
     record = storage.get_investigation(investigation_id)
@@ -141,7 +231,7 @@ def get_investigation_report(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Investigation '{investigation_id}' not found.",
         )
-    return report_agent.generate_report(record)
+    return await asyncio.to_thread(report_agent.generate_report, record)
 
 
 @app.get(
@@ -152,6 +242,7 @@ def get_investigation_report(
 def get_audit_trail(
     audit_log_id: str,
     _api_key: str = Security(_require_api_key),
+    storage: StorageManager = Depends(get_storage),
 ) -> List[AuditEntry]:
     """Retrieves the immutable audit trail for an investigation from persistent storage."""
     entries = storage.get_audit_trail(audit_log_id)

@@ -37,7 +37,12 @@ class GuardrailMonitor:
         r"<script[\s\S]*?>[\s\S]*?<\/script>",
         r"eval\s*\(",
         r"__import__\s*\(",
-        r"<!--.*?-->",  # HTML comment injection
+        r"(?s)<!--.*?-->",  # HTML comment injection with multi-line matching
+    ]
+
+    # Pre-compiled regex patterns at class level to avoid repeated compilation across requests
+    _COMPILED_PATTERNS = [
+        re.compile(p, re.IGNORECASE | re.DOTALL) for p in INJECTION_PATTERNS
     ]
 
     # Actions that constitute a write or mutation on an external system.
@@ -45,10 +50,12 @@ class GuardrailMonitor:
         ["post", "put", "delete", "patch", "submit", "file", "write", "update", "create"]
     )
 
-    def __init__(self) -> None:
-        self._compiled_patterns = [
-            re.compile(p, re.IGNORECASE | re.DOTALL) for p in self.INJECTION_PATTERNS
-        ]
+    # Configurable confidence cap for uncited relationships
+    DEFAULT_UNCONFIRMED_CONFIDENCE_CAP: float = 0.5
+
+    def __init__(self, unconfirmed_confidence_cap: float = DEFAULT_UNCONFIRMED_CONFIDENCE_CAP) -> None:
+        self.unconfirmed_confidence_cap = unconfirmed_confidence_cap
+        self._compiled_patterns = self._COMPILED_PATTERNS
 
     def sanitize_text(self, text: Optional[str]) -> Tuple[str, bool]:
         """
@@ -77,7 +84,7 @@ class GuardrailMonitor:
 
         An edge asserted as EVIDENCE must carry a Citation object with both a source
         name and an extracted field name. If either is absent the edge is downgraded
-        to HYPOTHESIS and its confidence score is capped at 0.5.
+        to HYPOTHESIS and its confidence score is capped at unconfirmed_confidence_cap.
 
         Uses model_copy() to avoid mutating a potentially frozen Pydantic model.
         """
@@ -85,7 +92,7 @@ class GuardrailMonitor:
             if not edge.citation or not edge.citation.source or not edge.citation.field:
                 return edge.model_copy(update={
                     "evidence_grade": EvidenceGrade.HYPOTHESIS,
-                    "confidence": min(edge.confidence, 0.5),
+                    "confidence": min(edge.confidence, self.unconfirmed_confidence_cap),
                 })
         return edge
 
@@ -93,10 +100,11 @@ class GuardrailMonitor:
         """
         Blocks write or mutation operations on external registries.
 
-        Raises GuardrailViolation if the leading verb of tool_action is in the
-        prohibited set, preventing autonomous agents from filing or modifying records.
+        Normalises tool_action casing and splits on underscore to extract the leading verb.
+        Raises GuardrailViolation if the verb is in the prohibited set.
         """
-        action_verb = tool_action.lower().split("_")[0]
+        # Normalise casing and separate tokens (e.g., 'CREATE_RECORD' -> 'create')
+        action_verb = tool_action.strip().lower().split("_")[0]
         if action_verb in self._PROHIBITED_VERBS:
             raise GuardrailViolation(
                 f"Action '{tool_action}' violates the read-only boundary. "

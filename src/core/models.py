@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 from enum import Enum
 from typing import List, Optional, Dict, Any
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class EntityType(str, Enum):
@@ -64,6 +64,13 @@ class Entity(BaseModel):
     aliases: List[str] = Field(default_factory=list, description="Known transliterations or name variations")
     metadata: Dict[str, Any] = Field(default_factory=dict)
 
+    @field_validator("aliases", mode="before")
+    @classmethod
+    def deduplicate_aliases(cls, v):
+        if isinstance(v, (list, tuple, set)):
+            return list(dict.fromkeys(v))
+        return v
+
 
 class OwnershipEdge(BaseModel):
     from_entity_id: str = Field(..., description="Controller or owner entity ID")
@@ -109,4 +116,11 @@ class VerificationResponse(BaseModel):
     ultimate_beneficial_owners: List[Entity] = Field(default_factory=list)
     evidence_grade: EvidenceGrade
     audit_log_id: str
+
+    @field_validator("created_at", mode="before")
+    @classmethod
+    def ensure_created_at(cls, v):
+        if not v:
+            return datetime.now(timezone.utc).isoformat()
+        return v
 

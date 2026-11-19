@@ -33,7 +33,7 @@ class EntityResolutionAgent:
     CORPORATE_SUFFIXES = [
         r"\bltd\b", r"\blimited\b", r"\bincorporated\b",
         r"\bcorporation\b", r"\bllc\b", r"\bgmbh\b", r"\bplc\b",
-        r"\bsarl\b", r"\bgmbh\b", r"\bpte\b", r"\bcompany\b",
+        r"\bsarl\b", r"\bpte\b", r"\bcompany\b",
         # Shorter forms only when followed by end-of-string or punctuation to
         # avoid false matches inside longer words.
         r"\binc\b(?=[\s,.]|$)",
@@ -44,6 +44,15 @@ class EntityResolutionAgent:
         r"\bsrl\b(?=[\s,.]|$)",
         r"\bspa\b(?=[\s,.]|$)",
     ]
+
+    # Pre-compiled single alternation regex for corporate suffixes to replace O(N x M) loops
+    _COMPILED_CORPORATE_SUFFIXES = re.compile(
+        "|".join(f"(?:{p})" for p in CORPORATE_SUFFIXES),
+        flags=re.IGNORECASE,
+    )
+
+    # Maximum character length to guard against O(N^2) difflib SequenceMatcher DoS
+    MAX_SIMILARITY_STR_LEN = 512
 
     def __init__(self, confidence_threshold: float = 0.85):
         self.confidence_threshold = confidence_threshold
@@ -111,15 +120,15 @@ class EntityResolutionAgent:
         """
         Normalises entity names:
           - Unicode NFC normalisation (handles composed/decomposed chars)
-          - Strip corporate legal suffixes
+          - Strip corporate legal suffixes using compiled alternation regex
           - Remove punctuation, collapse whitespace, lowercase
         """
         # Unicode normalisation — important for multilingual names
         name = unicodedata.normalize("NFC", name)
         name = name.lower().strip()
 
-        for suffix_pattern in self.CORPORATE_SUFFIXES:
-            name = re.sub(suffix_pattern, "", name, flags=re.IGNORECASE)
+        # Single regex substitution
+        name = self._COMPILED_CORPORATE_SUFFIXES.sub("", name)
 
         name = re.sub(r"[^\w\s]", "", name)
         return " ".join(name.split())
@@ -138,6 +147,10 @@ class EntityResolutionAgent:
 
         if not norm_a or not norm_b:
             return 0.0
+
+        # Guard against O(N^2) complexity with overly long strings
+        norm_a = norm_a[:self.MAX_SIMILARITY_STR_LEN]
+        norm_b = norm_b[:self.MAX_SIMILARITY_STR_LEN]
 
         # Pass 1: exact match after normalization
         if norm_a == norm_b:
