@@ -1,111 +1,87 @@
 ## Fixed Issues
-- **[Critical] | src/agents/orchestrator.py/OrchestratorAgent.run_investigation**
-  - **Issue:** Shared singleton orchestrator used mutable instance variables `audit_log` and `_current_audit_log_id`, corrupting audit logs under concurrent requests.
-  - **Fix:** Switched audit log state to thread-local storage (`threading.local`) to isolate audit trails per request thread.
+- **[Critical] | src/agents/orchestrator.py/run_investigation**
+  - **Problem:** Rewriting edge endpoints to canonical IDs where both endpoints resolve to the same entity triggered `OwnershipEdge` self-loop validation and crashed the investigation.
+  - **How it was fixed:** Added `if canonical_from == canonical_to: continue` before updating the edge to safely skip collapsed self-loops.
 
-- **[Critical] | src/agents/crawler.py/_fetch_companies_house_pscs_live**
-  - **Issue:** PSC ID generation relied only on `etag`, causing ID collisions across distinct individuals when Companies House returns resource-level etags.
-  - **Fix:** Incorporated MD5 hash of the PSC's sanitized full name into the generated ID (`psc_{etag}_{name_hash}`).
+- **[Critical] | src/agents/graph_memory.py/add_edge**
+  - **Problem:** Edge merging logic overwrote `EVIDENCE` with `HYPOTHESIS` when an incoming uncited edge reported higher raw confidence.
+  - **How it was fixed:** Enforced priority mapping so `EVIDENCE` grade is preserved over `HYPOTHESIS` regardless of confidence score.
 
-- **[Critical] | src/api/app.py/_check_rate_limit**
-  - **Issue:** Rate limiter inspected `request.client.host` without evaluating `X-Forwarded-For`, collapsing all clients behind proxies into one bucket.
-  - **Fix:** Extracted the originating client IP from the first entry of the `X-Forwarded-For` header with fallback to `request.client.host`.
+- **[High] | src/agents/crawler.py/BoundedDict**
+  - **Problem:** `BoundedDict` lacked thread-safety, risking `RuntimeError: dictionary changed size during iteration` under concurrent requests.
+  - **How it was fixed:** Added a `threading.Lock` protecting eviction and write operations in `__setitem__`.
 
-- **[High] | src/agents/orchestrator.py/run_investigation**
-  - **Issue:** UBO candidate selection included any controlling person in the graph regardless of whether a path existed to the target entity.
-  - **Fix:** Filtered candidate UBOs using `nx.has_path(nx_graph, source=candidate_id, target=seed_entity.id)`.
-
-- **[High] | src/agents/orchestrator.py/run_investigation**
-  - **Issue:** Entity resolution merges updated `edge.from_entity_id` but left `edge.to_entity_id` pointing to stale pre-merge IDs, breaking graph connectivity.
-  - **Fix:** Maintained a canonical ID mapping table and updated both `from_entity_id` and `to_entity_id` on all edges after resolution.
-
-- **[High] | src/agents/orchestrator.py/run_investigation**
-  - **Issue:** After an entity merge, the parent entity was enqueued unconditionally, causing duplicate visits and infinite loops on revisited nodes.
-  - **Fix:** Added a guard checking `parent_entity.id not in visited_entities` before enqueuing merged nodes.
-
-- **[High] | src/agents/crawler.py/live_connectors**
-  - **Issue:** Every external API call created and closed a new `httpx.Client`, incurring SSL handshake overhead and dropping connection pools.
-  - **Fix:** Added a persistent HTTP client session (`_get_http_client`) on `RegistryCrawlerAgent` reused across traversal queries.
-
-- **[High] | src/agents/guardrails.py/validate_edge**
-  - **Issue:** Confidence cap only applied to uncited edges marked as `EVIDENCE`, leaving uncited `HYPOTHESIS` edges with unjustified 1.0 confidence.
-  - **Fix:** Enforced the 0.5 confidence penalty on any edge lacking primary source citations regardless of its declared evidence grade.
+- **[High] | src/agents/crawler.py/_fetch_companies_house_pscs_live**
+  - **Problem:** PSC ID fallback used `uuid.uuid4().hex[:6]` when etag was missing, generating non-deterministic IDs and breaking deduplication.
+  - **How it was fixed:** Derived deterministic fallback IDs using SHA256 hash of company number and person name.
 
 - **[High] | src/agents/risk_scorer.py/evaluate_graph**
-  - **Issue:** Nominee factory detection evaluated total undirected node degree (`g.degree > 6`), misidentifying legitimate holding companies as nominee mills.
-  - **Fix:** Evaluated nominee/director in-degree relationships specifically rather than total undirected degree.
+  - **Problem:** Checking `total_in_edges > 6` falsely flagged legitimate companies with >6 normal shareholders as fraudulent nominee factories.
+  - **How it was fixed:** Removed `total_in_edges > 6`, restricting nominee factory detection to incoming nominee/director roles or nominee acting counts.
 
 - **[High] | src/core/storage.py/save_audit_trail**
-  - **Issue:** Composite unique constraint `(audit_log_id, agent, action, timestamp)` silently dropped valid audit events occurring within the same millisecond.
-  - **Fix:** Included `details_json` in the unique index to prevent collision between distinct same-millisecond actions.
+  - **Problem:** `json.dumps(entry.details)` lacked a fallback serializer, raising unhandled `TypeError` on non-primitive objects.
+  - **How it was fixed:** Added `default=str` to `json.dumps` to guarantee serialization for datetimes, UUIDs, and custom types.
 
-- **[Med] | src/api/app.py/limit_request_size_middleware**
-  - **Issue:** Payload size check inspected only `Content-Length`, allowing chunked transfer requests to stream oversized payloads past 1MB.
-  - **Fix:** Wrapped the incoming request body stream with a cumulative byte counter that terminates streaming with HTTP 413 if 1MB is exceeded.
+- **[High] | src/agents/guardrails.py/enforce_read_only_boundary**
+  - **Problem:** Unanchored prefix matching `clean_action.startswith(v)` falsely flagged benign read actions like `postcode_lookup` as prohibited write operations.
+  - **How it was fixed:** Enforced delimiter, end-of-string, and camelCase boundary matching for prohibited verb checks.
+
+- **[Med] | src/agents/resolution.py/_batch_get_embeddings**
+  - **Problem:** Sequential iteration in `_batch_get_embeddings` incurred multiple single-item API round-trips for embedding lookups.
+  - **How it was fixed:** Batched all missing texts into a single `embed_content` API call with sequential fallback.
 
 - **[Med] | src/api/app.py/_check_rate_limit**
-  - **Issue:** In-memory `_client_request_history` dictionary accumulated client IP keys indefinitely, causing an unbounded memory leak.
-  - **Fix:** Added eviction logic to clean out stale client IP entries whose request timestamps are older than the rate limit window when the cache exceeds 1000 keys.
+  - **Problem:** Eviction iterated over the entire IP history dictionary on every request once size exceeded 1000 while holding the global lock.
+  - **How it was fixed:** Throttled dictionary cleanup to execute at most once per rate limit window (60s).
 
-- **[Med] | src/agents/resolution.py/match_canonical**
-  - **Issue:** Embedding API was invoked sequentially one text at a time for each alias, introducing significant network latency.
-  - **Fix:** Added `_batch_get_embeddings` to fetch vector embeddings for all candidate names in a single batched API call.
+- **[Med] | src/agents/resolution.py/EntityResolutionAgent**
+  - **Problem:** Session embedding cache `_embedding_cache` was unbounded, risking memory bloat over time.
+  - **How it was fixed:** Enforced a maximum capacity limit of 1000 entries with FIFO eviction on cache insertions.
 
-- **[Med] | src/agents/risk_scorer.py/evaluate_graph**
-  - **Issue:** Jurisdiction secrecy check only matched 2-letter ISO codes, failing on 3-letter codes (`VGB`, `PAN`) and full country names.
-  - **Fix:** Normalized country names and ISO-3 codes to ISO-2 before checking against the high-risk secrecy jurisdiction registry.
+- **[Med] | src/core/storage.py/get_audit_trail**
+  - **Problem:** Corrupted `details_json` rows caused unhandled 500 errors when fetching investigation audit trails.
+  - **How it was fixed:** Wrapped `json.loads` in a `try...except (json.JSONDecodeError, TypeError)` block returning an empty dict fallback.
 
-- **[Med] | src/agents/risk_scorer.py/FLAG_WEIGHTS**
-  - **Issue:** Confirmed sanctions match added only 0.35 to composite risk score, failing to classify sanctioned entities as high-risk on its own.
-  - **Fix:** Forced composite risk score directly to 1.0 whenever `RiskFlag.SANCTIONS_MATCH` is triggered.
+- **[Med] | src/agents/risk_scorer.py/_normalize_jurisdiction**
+  - **Problem:** Unmapped 3-letter country codes remained 3 letters and never matched 2-letter secrecy jurisdiction sets.
+  - **How it was fixed:** Expanded `_JURISDICTION_ALPHA2_MAP` with comprehensive ISO-3 alpha mappings for financial centers and offshore jurisdictions.
 
-- **[Med] | src/config.py/Settings**
-  - **Issue:** Settings `secrecy_jurisdictions` and `max_traversal_nodes` were referenced in code but omitted from Pydantic `Settings`.
-  - **Fix:** Declared `secrecy_jurisdictions: Optional[str]` and `max_traversal_nodes: int = 500` in `Settings`.
+- **[Med] | src/agents/report_generator.py/_generate_with_gemini**
+  - **Problem:** Markdown-fenced or safety-blocked empty Gemini outputs crashed `ComplianceSummary.model_validate_json`.
+  - **How it was fixed:** Stripped markdown code fences and verified non-empty content before JSON deserialization, falling back to rule-based generation if empty.
 
-- **[Med] | src/core/models.py/OwnershipEdge**
-  - **Issue:** `OwnershipEdge` model permitted self-loop edges (`from_entity_id == to_entity_id`), triggering false circular ownership alerts.
-  - **Fix:** Added a Pydantic `model_validator` rejecting edges where `from_entity_id == to_entity_id`.
+- **[Med] | src/api/app.py/health_check**
+  - **Problem:** `/v1/health` returned healthy status without verifying SQLite database connectivity.
+  - **How it was fixed:** Added a `SELECT 1` query probe against `storage._connection()`, returning 503 if unreachable.
 
-- **[Med] | src/core/models.py/VerificationRequest**
-  - **Issue:** `jurisdiction` string accepted unconstrained text inputs without formatting or length validation.
-  - **Fix:** Added field validation with `min_length=2`, `max_length=3`, and regex pattern `^[A-Za-z]{2,3}$`.
+- **[Low] | src/core/models.py/VerificationRequest**
+  - **Problem:** `entity_name` accepted whitespace-only strings (e.g. `"   "`), triggering empty search queries.
+  - **How it was fixed:** Added a `@field_validator` stripping whitespace and rejecting empty or blank strings.
 
-- **[Med] | src/core/storage.py/get_investigation**
-  - **Issue:** Unhandled `ValidationError` during JSON deserialization caused HTTP 500 crashes on corrupt or legacy database records.
-  - **Fix:** Caught `ValidationError`, logged the deserialization failure, and safely returned `None`.
+- **[Low] | src/agents/orchestrator.py**
+  - **Problem:** Dead module-level constant `MAX_TRAVERSAL_NODES = getattr(settings, "max_traversal_nodes", 500)` remained unused.
+  - **How it was fixed:** Removed the dead module-level constant.
 
-- **[Med] | Dockerfile**
-  - **Issue:** Container executed by default as `root`, violating production container least-privilege standards.
-  - **Fix:** Created non-root user `appuser` and specified `USER appuser` prior to container entrypoint.
+- **[Low] | src/api/app.py/_check_rate_limit**
+  - **Problem:** `import ipaddress` was repeatedly executed inside the per-request rate limit check.
+  - **How it was fixed:** Moved `import ipaddress` to top-level module imports.
 
-- **[Low] | src/agents/graph_memory.py/add_entity**
-  - **Issue:** Adding an existing entity ID overwrote existing non-null attributes with nulls or empty metadata.
-  - **Fix:** Merged existing non-null attributes and dictionary keys when re-registering an existing entity.
+- **[Low] | src/agents/risk_scorer.py/evaluate_graph**
+  - **Problem:** `node.metadata.get("corporate_director_count", 0) > 50` raised `TypeError` if external APIs returned string counts.
+  - **How it was fixed:** Coerced director count to integer using `int(raw_count or 0)`.
 
-- **[Low] | src/agents/graph_memory.py/add_edge**
-  - **Issue:** Underlying graph used `nx.DiGraph`, overwriting edge data when multiple relationships existed between the same pair.
-  - **Fix:** Migrated graph representation to `nx.MultiDiGraph` keyed by relationship type.
+- **[Low] | src/core/models.py/Entity**
+  - **Problem:** `deduplicate_aliases` validator returned `None` when `v is None` instead of an empty list.
+  - **How it was fixed:** Returned `[]` when `v is None`.
 
-- **[Low] | src/agents/guardrails.py/enforce_read_only_boundary**
-  - **Issue:** Prohibited verb check split only on underscores, missing camelCase or prefixed mutative actions like `postNewOfficer`.
-  - **Fix:** Added regex word-boundary and prefix checks matching prohibited action keywords in camelCase strings.
+- **[Low] | src/api/app.py/limit_request_size_middleware**
+  - **Problem:** Deprecated `status.HTTP_413_REQUEST_ENTITY_TOO_LARGE` generated Starlette deprecation warnings in logs.
+  - **How it was fixed:** Replaced with `status.HTTP_413_CONTENT_TOO_LARGE`.
 
-- **[Low] | src/agents/guardrails.py/compare_secrets**
-  - **Issue:** Passing `None` or non-string inputs raised an unhandled `AttributeError` when calling `.encode()`.
-  - **Fix:** Coerced inputs with `(a or "").encode()` before passing to `hmac.compare_digest`.
-
-- **[Low] | src/agents/report_generator.py/_generate_rule_based**
-  - **Issue:** Rule-based narrative joined unlimited UBO names into a single string, bloating summary narratives.
-  - **Fix:** Truncated displayed UBO lists to the first 5 names with a suffix of `(and X more)` for remaining owners.
-
-- **[Low] | tests/test_pipeline.py**
-  - **Issue:** Test suite lacked tests for middleware rate limit (HTTP 429) and request payload size rejection (HTTP 413).
-  - **Fix:** Added automated test cases asserting HTTP 429 and HTTP 413 responses.
-
-- **[Low] | tests/test_pipeline.py**
-  - **Issue:** Test suite lacked concurrent verification tests to ensure thread safety of investigation runs.
-  - **Fix:** Added concurrency tests executing simultaneous investigations across thread pools.
+- **[Low] | src/agents/crawler.py/close**
+  - **Problem:** `close()` closed the HTTP client but left `self._http_client` referencing the closed instance.
+  - **How it was fixed:** Set `self._http_client = None` after closing.
 
 ## Skipped / Remaining (if any)
 - None

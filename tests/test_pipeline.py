@@ -129,10 +129,15 @@ def test_uncited_critical_edge_downgrades_evidence_grade():
     def mock_fetch(entity_id: str):
         links = original_fetch(entity_id)
         if entity_id == "comp_brockville_bvi":
+            updated_links = []
             for link in links:
                 if link.from_entity_id == "person_johan_smyth":
-                    link.citation = None
-                    link.evidence_grade = EvidenceGrade.HYPOTHESIS
+                    updated_links.append(
+                        link.model_copy(update={"citation": None, "evidence_grade": EvidenceGrade.HYPOTHESIS})
+                    )
+                else:
+                    updated_links.append(link)
+            return updated_links
         return links
 
     orchestrator.crawler.fetch_ownership_links = mock_fetch
@@ -217,5 +222,17 @@ def test_concurrent_investigations_thread_safety():
         data = res.json()
         assert "investigation_id" in data
         assert "audit_log_id" in data
+
+
+def test_whitespace_entity_name_rejected():
+    with pytest.raises(Exception):
+        VerificationRequest(entity_name="   ")
+
+
+def test_health_check_db_status():
+    res = client.get("/v1/health")
+    assert res.status_code == 200
+    assert res.json()["database"] == "ok"
+
 
 

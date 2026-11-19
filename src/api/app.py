@@ -1,4 +1,5 @@
 import asyncio
+import ipaddress
 import logging
 import time
 import uuid
@@ -26,24 +27,38 @@ MAX_REQUEST_BODY_BYTES = 1_048_576
 # Rate limiting configuration: 60 requests per minute per IP
 _rate_limit_lock = Lock()
 _client_request_history: Dict[str, List[float]] = defaultdict(list)
+_last_eviction_time: float = 0.0
 RATE_LIMIT_WINDOW = 60.0
 MAX_REQUESTS_PER_MINUTE = 60
 
 
 def _check_rate_limit(request: Request):
     """Enforces per-IP sliding window rate limiting with proxy awareness and periodic eviction."""
+    global _last_eviction_time
+    client_host = request.client.host if request.client and request.client.host else "127.0.0.1"
     forwarded = request.headers.get("x-forwarded-for")
-    if forwarded:
-        client_ip = forwarded.split(",")[0].strip()
-    elif request.client and request.client.host:
-        client_ip = request.client.host
+
+    is_trusted_proxy = False
+    if client_host in ("127.0.0.1", "::1", "localhost", "testclient"):
+        is_trusted_proxy = True
     else:
-        client_ip = "127.0.0.1"
+        try:
+            ip_obj = ipaddress.ip_address(client_host)
+            if ip_obj.is_private or ip_obj.is_loopback:
+                is_trusted_proxy = True
+        except ValueError:
+            pass
+
+    if forwarded and is_trusted_proxy:
+        client_ip = forwarded.split(",")[0].strip()
+    else:
+        client_ip = client_host
 
     now = time.time()
     with _rate_limit_lock:
-        # Periodic cleanup of inactive client IPs to prevent memory leaks
-        if len(_client_request_history) > 1000:
+        # Periodic cleanup of inactive client IPs to prevent memory leaks (throttled to once per window)
+        if len(_client_request_history) > 1000 and (now - _last_eviction_time >= RATE_LIMIT_WINDOW):
+            _last_eviction_time = now
             expired_keys = [
                 ip for ip, times in _client_request_history.items()
                 if not times or now - times[-1] >= RATE_LIMIT_WINDOW
@@ -70,6 +85,11 @@ async def lifespan(app: FastAPI):
     app.state.report_agent = ReportGeneratorAgent()
     app.state.orchestrator = OrchestratorAgent(storage=app.state.storage)
     yield
+    if hasattr(app.state, "orchestrator") and hasattr(app.state.orchestrator, "crawler"):
+        try:
+            app.state.orchestrator.crawler.close()
+        except Exception:
+            pass
 
 
 app = FastAPI(
@@ -90,7 +110,7 @@ async def limit_request_size_middleware(request: Request, call_next):
             if int(content_length) > MAX_REQUEST_BODY_BYTES:
                 return Response(
                     content='{"detail": "Request payload exceeds size limit (1MB)."}',
-                    status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                    status_code=status.HTTP_413_CONTENT_TOO_LARGE,
                     media_type="application/json",
                 )
         except (ValueError, TypeError):
@@ -110,16 +130,22 @@ async def limit_request_size_middleware(request: Request, call_next):
             if message["type"] == "http.request":
                 bytes_read += len(message.get("body", b""))
                 if bytes_read > MAX_REQUEST_BODY_BYTES:
-                    return Response(
-                        content='{"detail": "Request payload exceeds size limit (1MB)."}',
-                        status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-                        media_type="application/json",
+                    raise HTTPException(
+                        status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+                        detail="Request payload exceeds size limit (1MB).",
                     )
             return message
 
         request._receive = limited_receive
 
-    return await call_next(request)
+    try:
+        return await call_next(request)
+    except HTTPException as exc:
+        return Response(
+            content=f'{{"detail": "{exc.detail}"}}',
+            status_code=exc.status_code,
+            media_type="application/json",
+        )
 
 # ---------------------------------------------------------------------------
 # CORS Configuration
@@ -134,7 +160,7 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=_allowed_origins,
     allow_credentials=False,
-    allow_methods=["GET", "POST"],
+    allow_methods=["GET", "POST", "OPTIONS"],
     allow_headers=["Content-Type", "X-API-Key"],
 )
 
@@ -179,6 +205,8 @@ def get_report_agent() -> ReportGeneratorAgent:
 
 
 def get_orchestrator(storage: StorageManager = Depends(get_storage)) -> OrchestratorAgent:
+    if hasattr(app.state, "orchestrator") and app.state.orchestrator is not None:
+        return app.state.orchestrator
     return OrchestratorAgent(storage=storage)
 
 
@@ -192,9 +220,20 @@ def __getattr__(name: str):
 
 
 @app.get("/v1/health", tags=["System"])
-def health_check() -> Dict[str, Any]:
+def health_check(storage: StorageManager = Depends(get_storage)) -> Dict[str, Any]:
+    db_status = "ok"
+    try:
+        with storage._connection() as conn:
+            conn.execute("SELECT 1")
+    except Exception as exc:
+        logger.error("Health check database probe failed: %s", exc)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=f"Database connectivity check failed: {exc}",
+        )
     return {
         "status": "healthy",
+        "database": db_status,
         "service": "beneficial-ownership-intelligence",
         "version": "0.1.0",
     }
@@ -221,10 +260,11 @@ def verify_entity(
     logger.info("Investigation requested [correlation_id=%s] for entity: %s", correlation_id, request.entity_name)
     try:
         response = orchestrator.run_investigation(request)
+        audit_entries = list(orchestrator.audit_log)
 
         # Persist to SQLite
         storage.save_investigation(response)
-        storage.save_audit_trail(response.audit_log_id, orchestrator.audit_log)
+        storage.save_audit_trail(response.audit_log_id, audit_entries)
 
         return response
     except Exception:

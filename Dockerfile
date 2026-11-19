@@ -28,9 +28,9 @@ USER appuser
 # Expose API port
 EXPOSE 8000
 
-# Healthcheck
+# Healthcheck via Python standard library urllib to remove curl dependency
 HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 \
-    CMD curl -f http://localhost:8000/v1/health || exit 1
+    CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:8000/v1/health')" || exit 1
 
 # Launch production server via uvicorn with dynamic Cloud Run PORT support (single worker for SQLite consistency)
 CMD ["sh", "-c", "exec uvicorn src.api.app:app --host 0.0.0.0 --port ${PORT:-8000} --workers 1"]

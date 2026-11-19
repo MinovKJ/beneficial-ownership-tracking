@@ -1,6 +1,6 @@
 import networkx as nx
 from typing import List, Dict, Optional, Any
-from src.core.models import Entity, OwnershipEdge, InvestigationGraph, EvidenceGrade
+from src.core.models import Entity, EntityType, OwnershipEdge, InvestigationGraph, EvidenceGrade
 
 class GraphMemoryAgent:
     """Maintains the active investigation graph with citation verification and path traversal."""
@@ -21,7 +21,7 @@ class GraphMemoryAgent:
                 "address": entity.address or existing.address,
                 "jurisdiction": entity.jurisdiction or existing.jurisdiction,
                 "registration_number": entity.registration_number or existing.registration_number,
-                "aliases": list(dict.fromkeys(existing.aliases + entity.aliases)),
+                "aliases": list(dict.fromkeys(entity.aliases + existing.aliases)),
                 "metadata": {**existing.metadata, **entity.metadata},
                 "entity_type": entity.entity_type if entity.entity_type != EntityType.UNKNOWN else existing.entity_type,
             })
@@ -53,13 +53,12 @@ class GraphMemoryAgent:
         existing = self._edges.get(edge_key)
 
         if existing:
-            # Upgrade evidence grade if incoming is EVIDENCE and existing is not
-            better_grade = (
-                edge.evidence_grade == EvidenceGrade.EVIDENCE
-                and existing.evidence_grade != EvidenceGrade.EVIDENCE
-            )
-            higher_conf = edge.confidence > existing.confidence
-            if better_grade or higher_conf:
+            # Prioritize EVIDENCE over HYPOTHESIS/UNVERIFIED; break ties with confidence score
+            grade_priority = {EvidenceGrade.EVIDENCE: 3, EvidenceGrade.HYPOTHESIS: 2, EvidenceGrade.UNVERIFIED: 1}
+            existing_prio = grade_priority.get(existing.evidence_grade, 0)
+            incoming_prio = grade_priority.get(edge.evidence_grade, 0)
+
+            if incoming_prio > existing_prio or (incoming_prio == existing_prio and edge.confidence > existing.confidence):
                 pct = edge.ownership_percentage if edge.ownership_percentage is not None else existing.ownership_percentage
                 edge_to_store = edge.model_copy(update={"ownership_percentage": pct})
             else:

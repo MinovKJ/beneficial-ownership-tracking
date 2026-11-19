@@ -130,7 +130,21 @@ class ReportGeneratorAgent:
                 temperature=0.1,  # Low temperature: compliance reports must be deterministic
             ),
         )
-        return ComplianceSummary.model_validate_json(result.text)
+        raw_text = getattr(result, "text", "") or ""
+        cleaned_text = raw_text.strip()
+        if cleaned_text.startswith("```"):
+            lines = cleaned_text.splitlines()
+            if lines and lines[0].startswith("```"):
+                lines = lines[1:]
+            if lines and lines[-1].startswith("```"):
+                lines = lines[:-1]
+            cleaned_text = "\n".join(lines).strip()
+
+        if not cleaned_text:
+            logger.warning("Gemini returned empty payload. Falling back to rule-based generation.")
+            return self._generate_rule_based(response)
+
+        return ComplianceSummary.model_validate_json(cleaned_text)
 
     def _generate_rule_based(self, response: VerificationResponse) -> ComplianceSummary:
         """Deterministic compliance report used when Gemini is unavailable or fails."""

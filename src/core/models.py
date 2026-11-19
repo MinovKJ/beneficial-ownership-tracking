@@ -67,6 +67,8 @@ class Entity(BaseModel):
     @field_validator("aliases", mode="before")
     @classmethod
     def deduplicate_aliases(cls, v):
+        if v is None:
+            return []
         if isinstance(v, (list, tuple, set)):
             return list(dict.fromkeys(v))
         return v
@@ -114,6 +116,14 @@ class VerificationRequest(BaseModel):
     registration_number: Optional[str] = Field(None, description="Official company registration number")
     max_depth: int = Field(default=3, ge=1, le=8, description="Maximum traversal depth (hops)")
 
+    @field_validator("entity_name")
+    @classmethod
+    def validate_entity_name(cls, v: str) -> str:
+        stripped = v.strip() if v else ""
+        if not stripped:
+            raise ValueError("entity_name must not be empty or whitespace-only.")
+        return stripped
+
 
 class VerificationResponse(BaseModel):
     investigation_id: str
@@ -128,11 +138,4 @@ class VerificationResponse(BaseModel):
     ultimate_beneficial_owners: List[Entity] = Field(default_factory=list)
     evidence_grade: EvidenceGrade
     audit_log_id: str
-
-    @field_validator("created_at", mode="before")
-    @classmethod
-    def ensure_created_at(cls, v):
-        if not v:
-            return datetime.now(timezone.utc).isoformat()
-        return v
 

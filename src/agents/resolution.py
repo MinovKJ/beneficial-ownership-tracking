@@ -1,5 +1,6 @@
 import difflib
 import logging
+import math
 import re
 import unicodedata
 from typing import List, Tuple, Optional, Dict
@@ -96,6 +97,12 @@ class EntityResolutionAgent:
                 config=genai_types.EmbedContentConfig(task_type="SEMANTIC_SIMILARITY"),
             )
             vec = response.embeddings[0].values
+            if len(self._embedding_cache) >= 1000:
+                try:
+                    first_k = next(iter(self._embedding_cache))
+                    del self._embedding_cache[first_k]
+                except (StopIteration, KeyError):
+                    pass
             self._embedding_cache[text] = vec
             return vec
         except Exception as exc:
@@ -104,29 +111,50 @@ class EntityResolutionAgent:
 
     @staticmethod
     def _cosine_similarity(vec_a: List[float], vec_b: List[float]) -> float:
-        """Fast cosine similarity between two equal-length float vectors."""
-        dot = sum(a * b for a, b in zip(vec_a, vec_b))
-        norm_a = sum(a * a for a in vec_a) ** 0.5
-        norm_b = sum(b * b for b in vec_b) ** 0.5
-        if norm_a == 0 or norm_b == 0:
-            return 0.0
-        return dot / (norm_a * norm_b)
+        """Fast cosine similarity between two equal-length float vectors with numpy acceleration and math.fsum fallback."""
+        try:
+            import numpy as np
+            a = np.asarray(vec_a, dtype=np.float32)
+            b = np.asarray(vec_b, dtype=np.float32)
+            denom = float(np.linalg.norm(a) * np.linalg.norm(b))
+            if denom == 0.0:
+                return 0.0
+            return float(np.dot(a, b) / denom)
+        except ImportError:
+            dot = math.fsum(a * b for a, b in zip(vec_a, vec_b))
+            norm_a = math.fsum(a * a for a in vec_a) ** 0.5
+            norm_b = math.fsum(b * b for b in vec_b) ** 0.5
+            if norm_a == 0 or norm_b == 0:
+                return 0.0
+            return dot / (norm_a * norm_b)
 
     def _batch_get_embeddings(self, texts: List[str]) -> Dict[str, List[float]]:
         """Batch fetches embeddings for texts, leveraging cache to minimize round-trips."""
         if not self._embedding_client or not texts:
             return {}
         missing = [t for t in texts if t not in self._embedding_cache]
-        for t in missing:
-            self._get_embedding(t)
+        if missing:
+            try:
+                from google.genai import types as genai_types  # type: ignore
+                response = self._embedding_client.models.embed_content(
+                    model="text-embedding-004",
+                    contents=missing,
+                    config=genai_types.EmbedContentConfig(task_type="SEMANTIC_SIMILARITY"),
+                )
+                for text, emb in zip(missing, response.embeddings):
+                    vec = emb.values
+                    if len(self._embedding_cache) >= 1000:
+                        try:
+                            first_k = next(iter(self._embedding_cache))
+                            del self._embedding_cache[first_k]
+                        except (StopIteration, KeyError):
+                            pass
+                    self._embedding_cache[text] = vec
+            except Exception as exc:
+                logger.debug("Batch embedding call failed: %s; falling back to sequential fetch", exc)
+                for t in missing:
+                    self._get_embedding(t)
         return {t: self._embedding_cache[t] for t in texts if t in self._embedding_cache}
-        """Fast cosine similarity between two equal-length float vectors."""
-        dot = sum(a * b for a, b in zip(vec_a, vec_b))
-        norm_a = sum(a * a for a in vec_a) ** 0.5
-        norm_b = sum(b * b for b in vec_b) ** 0.5
-        if norm_a == 0 or norm_b == 0:
-            return 0.0
-        return dot / (norm_a * norm_b)
 
     # ------------------------------------------------------------------
     # Text normalisation
@@ -228,11 +256,13 @@ class EntityResolutionAgent:
 
         # Semantic embedding pass for multilingual / transliteration cases
         if self._embedding_client and existing_entities:
-            target_names = [
-                name_to_check
-                for entity in existing_entities
-                for name_to_check in [entity.name] + list(entity.aliases)
-            ]
+            target_names = list(
+                dict.fromkeys(
+                    name_to_check
+                    for entity in existing_entities
+                    for name_to_check in [entity.name] + list(entity.aliases)
+                )
+            )
             vectors = self._batch_get_embeddings([candidate_name] + target_names)
             candidate_vec = vectors.get(candidate_name)
             if candidate_vec:

@@ -103,16 +103,12 @@ class GuardrailMonitor:
         """
         Blocks write or mutation operations on external registries.
 
-        Normalises tool_action casing, checking leading underscore tokens as well as
-        camelCase prefix matches against the prohibited set.
+        Matches prohibited verbs on word boundaries (delimiters, end of string, or camelCase transitions)
+        to prevent false positives on words like 'postcode' or 'file_search'.
         """
-        clean_action = tool_action.strip().lower()
-        action_verb = clean_action.split("_")[0]
-        is_prohibited = (
-            action_verb in self._PROHIBITED_VERBS
-            or any(clean_action.startswith(v) for v in self._PROHIBITED_VERBS)
-        )
-        if is_prohibited:
+        clean = tool_action.strip()
+        pattern = r"^(?:" + "|".join(self._PROHIBITED_VERBS) + r")(?=[A-Z_\-\d]|$)"
+        if re.search(pattern, clean):
             raise GuardrailViolation(
                 f"Action '{tool_action}' violates the read-only boundary. "
                 "Autonomous agents are not permitted to execute write or mutation "

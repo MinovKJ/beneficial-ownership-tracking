@@ -13,6 +13,7 @@ PO_BOX_REGEX = re.compile(
 DEFAULT_SECRECY_JURISDICTIONS = {"VG", "PA", "KY", "SC", "BZ", "MH", "VU"}
 
 _JURISDICTION_ALPHA2_MAP = {
+    # Secrecy & offshore jurisdictions
     "VGB": "VG", "BRITISH VIRGIN ISLANDS": "VG", "BVI": "VG",
     "PAN": "PA", "PANAMA": "PA",
     "CYM": "KY", "CAYMAN ISLANDS": "KY",
@@ -20,7 +21,28 @@ _JURISDICTION_ALPHA2_MAP = {
     "BLZ": "BZ", "BELIZE": "BZ",
     "MHL": "MH", "MARSHALL ISLANDS": "MH",
     "VUT": "VU", "VANUATU": "VU",
+    "BMU": "BM", "BERMUDA": "BM",
+    "JEY": "JE", "JERSEY": "JE",
+    "GGY": "GG", "GUERNSEY": "GG",
+    "IMN": "IM", "ISLE OF MAN": "IM",
+    "GIB": "GI", "GIBRALTAR": "GI",
+    "CYP": "CY", "CYPRUS": "CY",
+    "MLT": "MT", "MALTA": "MT",
+    "LUX": "LU", "LUXEMBOURG": "LU",
+    "CHE": "CH", "SWITZERLAND": "CH",
+    "LIE": "LI", "LIECHTENSTEIN": "LI",
+    "MCO": "MC", "MONACO": "MC",
+    "BHR": "BH", "BAHRAIN": "BH",
+    "ARE": "AE", "UNITED ARAB EMIRATES": "AE", "UAE": "AE",
+    "SGP": "SG", "SINGAPORE": "SG",
+    "HKG": "HK", "HONG KONG": "HK",
+    # Major economies & common entities
     "GBR": "GB", "UNITED KINGDOM": "GB", "UK": "GB",
+    "USA": "US", "UNITED STATES": "US",
+    "DEU": "DE", "GERMANY": "DE",
+    "FRA": "FR", "FRANCE": "FR",
+    "IRN": "IR", "IRAN": "IR",
+    "RUS": "RU", "RUSSIA": "RU",
 }
 
 
@@ -28,7 +50,7 @@ def _normalize_jurisdiction(jur: Optional[str]) -> str:
     if not jur:
         return ""
     cleaned = jur.strip().upper()
-    return _JURISDICTION_ALPHA2_MAP.get(cleaned, cleaned[:2] if len(cleaned) == 2 else cleaned)
+    return _JURISDICTION_ALPHA2_MAP.get(cleaned, cleaned if len(cleaned) == 2 else cleaned)
 
 
 class RiskScoringAgent:
@@ -63,7 +85,7 @@ class RiskScoringAgent:
     ) -> Tuple[float, List[RiskFlag]]:
         """
         Evaluates the investigation graph for topological and behavioural risk flags.
-        Returns: (composite_risk_score [0.0–1.0], sorted list of RiskFlags)
+        Returns: (composite_risk_score [0.0–1.0], stable alphabetically-sorted list of RiskFlags by value)
         """
         flags: Set[RiskFlag] = set(additional_flags or [])
 
@@ -86,13 +108,17 @@ class RiskScoringAgent:
         # 2. Nominee factory detection
         # FIX: flag is set at most once regardless of how many nodes qualify.
         for node in inv_graph.nodes:
-            director_count = node.metadata.get("corporate_director_count", 0)
+            raw_count = node.metadata.get("corporate_director_count", 0)
+            try:
+                director_count = int(raw_count or 0)
+            except (ValueError, TypeError):
+                director_count = 0
             if director_count > 50:
                 flags.add(RiskFlag.NOMINEE_FACTORY)
                 break  # One match is sufficient to flag the investigation
 
         for node in inv_graph.nodes:
-            # Check specifically for incoming nominee/director concentrations rather than undirected degree
+            # Check specifically for incoming nominee/director concentrations or high nominee acting roles
             nominee_or_director_in = sum(
                 1 for e in inv_graph.edges
                 if e.to_entity_id == node.id and e.relationship.value in ("nominee", "director")
@@ -101,7 +127,7 @@ class RiskScoringAgent:
                 1 for e in inv_graph.edges
                 if e.from_entity_id == node.id and e.relationship.value == "nominee"
             )
-            if nominee_or_director_in > 6 or nominee_acting > 6 or (g.has_node(node.id) and g.in_degree(node.id) > 6):
+            if nominee_or_director_in > 6 or nominee_acting > 6:
                 flags.add(RiskFlag.NOMINEE_FACTORY)
                 break
 
@@ -132,4 +158,4 @@ class RiskScoringAgent:
             base_score = sum(self.FLAG_WEIGHTS.get(flag, 0.0) for flag in flags)
             final_risk_score = round(min(base_score, 1.0), 2)
 
-        return final_risk_score, sorted(list(flags))
+        return final_risk_score, sorted(list(flags), key=lambda f: f.value)

@@ -74,7 +74,6 @@ class StorageManager:
                     )
                 """)
                 # Prevents duplicate audit rows while allowing distinct events in the same millisecond.
-                conn.execute("DROP INDEX IF EXISTS idx_audit_unique")
                 conn.execute("""
                     CREATE UNIQUE INDEX IF NOT EXISTS idx_audit_unique
                     ON audit_logs(audit_log_id, agent, action, timestamp, details_json)
@@ -87,7 +86,7 @@ class StorageManager:
 
     def save_investigation(self, response: VerificationResponse) -> None:
         data_json = response.model_dump_json()
-        if len(data_json.encode("utf-8")) > MAX_INVESTIGATION_JSON_BYTES:
+        if len(data_json) * 4 > MAX_INVESTIGATION_JSON_BYTES and len(data_json.encode("utf-8")) > MAX_INVESTIGATION_JSON_BYTES:
             raise ValueError(f"Investigation payload exceeds maximum size limit of {MAX_INVESTIGATION_JSON_BYTES} bytes.")
 
         with _sqlite_write_lock:
@@ -141,7 +140,7 @@ class StorageManager:
                             entry.timestamp,
                             entry.agent,
                             entry.action,
-                            json.dumps(entry.details),
+                            json.dumps(entry.details, default=str),
                         )
                         for entry in entries
                     ],
@@ -165,13 +164,19 @@ class StorageManager:
 
         with self._connection() as conn:
             cur = conn.execute(query, params)
-            return [
-                AuditEntry(
-                    timestamp=row["timestamp"],
-                    agent=row["agent"],
-                    action=row["action"],
-                    details=json.loads(row["details_json"]),
+            entries = []
+            for row in cur.fetchall():
+                try:
+                    details = json.loads(row["details_json"])
+                except (json.JSONDecodeError, TypeError):
+                    details = {}
+                entries.append(
+                    AuditEntry(
+                        timestamp=row["timestamp"],
+                        agent=row["agent"],
+                        action=row["action"],
+                        details=details,
+                    )
                 )
-                for row in cur.fetchall()
-            ]
+            return entries
 

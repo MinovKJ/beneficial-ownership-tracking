@@ -1,7 +1,9 @@
 from typing import List, Dict, Any, Optional
+from collections import defaultdict
 import hashlib
 import uuid
 import logging
+import threading
 import httpx
 
 from src.core.models import Entity, EntityType, OwnershipEdge, RelationshipType, Citation, EvidenceGrade
@@ -10,8 +12,25 @@ from src.config import settings
 
 logger = logging.getLogger(__name__)
 
+class BoundedDict(dict):
+    """Thread-safe bounded dictionary to prevent unbounded cache growth."""
+    def __init__(self, maxsize: int = 2000, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.maxsize = maxsize
+        self._lock = threading.Lock()
+
+    def __setitem__(self, key, value):
+        with self._lock:
+            if len(self) >= self.maxsize and key not in self:
+                try:
+                    first_key = next(iter(self))
+                    del self[first_key]
+                except (StopIteration, KeyError):
+                    pass
+            super().__setitem__(key, value)
+
 # Shared module-level cache for live entities fetched from Companies House or external APIs
-_GLOBAL_LIVE_ENTITY_CACHE: Dict[str, Entity] = {}
+_GLOBAL_LIVE_ENTITY_CACHE = BoundedDict(maxsize=2000)
 
 # Canonical Mock Registry Datasets defined once at module level to avoid repeated allocation
 MOCK_REGISTRY_DATA: Dict[str, Any] = {
@@ -110,6 +129,11 @@ class RegistryCrawlerAgent:
     def __init__(self, guardrail_monitor: Optional[GuardrailMonitor] = None):
         self.guardrail = guardrail_monitor or GuardrailMonitor()
         self._mock_registry_data = self._init_mock_data()
+        self._name_index: Dict[str, List[str]] = defaultdict(list)
+        for entity_id, data in self._mock_registry_data.items():
+            self._name_index[data["name"].lower().strip()].append(entity_id)
+            for alias in data.get("aliases", []):
+                self._name_index[alias.lower().strip()].append(entity_id)
         # In-memory cache for live entities fetched from Companies House or external APIs
         self._live_entity_cache = _GLOBAL_LIVE_ENTITY_CACHE
         self._http_client: Optional[httpx.Client] = None
@@ -128,6 +152,7 @@ class RegistryCrawlerAgent:
     def close(self) -> None:
         if self._http_client and not self._http_client.is_closed:
             self._http_client.close()
+        self._http_client = None
 
     def _safe_text(self, value: Optional[str], field_label: str = "field") -> str:
         if not value:
@@ -146,8 +171,18 @@ class RegistryCrawlerAgent:
             live_results = self._search_companies_house_live(clean_name)
             results.extend(live_results)
 
-        # 2. Check mock / offline dataset
+        # 2. Check mock / offline dataset using pre-indexed exact lookup with partial fallback
+        matched_ids = set()
+        if normalized_query in self._name_index:
+            for entity_id in self._name_index[normalized_query]:
+                data = self._mock_registry_data[entity_id]
+                if not jurisdiction or jurisdiction.upper() == data.get("jurisdiction", "").upper():
+                    results.append(self._build_entity(entity_id, data))
+                    matched_ids.add(entity_id)
+
         for entity_id, data in self._mock_registry_data.items():
+            if entity_id in matched_ids:
+                continue
             if normalized_query in data["name"].lower() or any(
                 normalized_query in a.lower() for a in data.get("aliases", [])
             ):
@@ -200,16 +235,19 @@ class RegistryCrawlerAgent:
                     continue
                 seen_edge_keys.add(key)
 
-                sanitized_field, _ = self.guardrail.sanitize_text(link.get("field", "registry_filing"))
-                sanitized_source, _ = self.guardrail.sanitize_text(link.get("source", "Corporate Registry"))
-                sanitized_url = self._safe_text(link.get("url"), "url")
-                sanitized_doc_ref = self._safe_text(link.get("document_reference"), "document_reference")
+                combined_text = f"{link.get('field', 'registry_filing')}\x1f{link.get('source', 'Corporate Registry')}\x1f{link.get('url') or ''}\x1f{link.get('document_reference') or ''}"
+                clean_combined, _ = self.guardrail.sanitize_text(combined_text)
+                parts = clean_combined.split("\x1f")
+                sanitized_field = parts[0] if len(parts) > 0 and parts[0] else "registry_filing"
+                sanitized_source = parts[1] if len(parts) > 1 and parts[1] else "Corporate Registry"
+                sanitized_url = parts[2] if len(parts) > 2 and parts[2] else None
+                sanitized_doc_ref = parts[3] if len(parts) > 3 and parts[3] else None
 
                 citation = Citation(
                     source=sanitized_source,
-                    url=sanitized_url or None,
+                    url=sanitized_url,
                     field=sanitized_field,
-                    document_reference=sanitized_doc_ref or None,
+                    document_reference=sanitized_doc_ref,
                 )
 
                 edge = OwnershipEdge(
@@ -294,7 +332,8 @@ class RegistryCrawlerAgent:
                 kind = psc.get("kind", "")
                 etag = psc.get("etag", "")
                 name_hash = hashlib.sha256(name.encode("utf-8", errors="ignore")).hexdigest()[:8]
-                psc_id = f"psc_{etag}_{name_hash}" if etag else f"psc_{name_hash}_{uuid.uuid4().hex[:6]}"
+                fallback_hash = hashlib.sha256(f"{comp_num}_{name}".encode("utf-8", errors="ignore")).hexdigest()[:8]
+                psc_id = f"psc_{etag}_{name_hash}" if etag else f"psc_{comp_num}_{fallback_hash}"
 
                 # Register the PSC entity in the live cache so get_entity_by_id can resolve it
                 is_individual = "individual" in kind.lower()

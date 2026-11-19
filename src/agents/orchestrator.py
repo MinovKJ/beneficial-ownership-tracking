@@ -1,6 +1,7 @@
 import uuid
 import logging
 import threading
+import itertools
 from collections import deque
 from typing import List, Dict, Set, Optional, Tuple
 
@@ -24,9 +25,6 @@ from src.agents.guardrails import GuardrailMonitor
 from src.config import settings
 
 logger = logging.getLogger(__name__)
-
-# Hard ceiling on total visited entities to protect against unbounded graph expansion
-MAX_TRAVERSAL_NODES = getattr(settings, "max_traversal_nodes", 500)
 
 
 class OrchestratorAgent:
@@ -137,14 +135,15 @@ class OrchestratorAgent:
         visited_entities: Set[str] = {seed_entity.id}
         visited_edges: Set[Tuple[str, str, str]] = set()
 
+        max_nodes = getattr(settings, "max_traversal_nodes", 500)
         while queue:
             # High 8: Bound BFS fan-out by node count
-            if len(visited_entities) >= MAX_TRAVERSAL_NODES:
-                logger.warning("BFS traversal reached MAX_TRAVERSAL_NODES limit (%d). Aborting expansion.", MAX_TRAVERSAL_NODES)
+            if len(visited_entities) >= max_nodes:
+                logger.warning("BFS traversal reached max_traversal_nodes limit (%d). Aborting expansion.", max_nodes)
                 self._log_action(
                     agent="Orchestrator",
                     action="TRAVERSAL_NODE_LIMIT_REACHED",
-                    details={"limit": MAX_TRAVERSAL_NODES, "visited_count": len(visited_entities)},
+                    details={"limit": max_nodes, "visited_count": len(visited_entities)},
                 )
                 break
 
@@ -237,6 +236,8 @@ class OrchestratorAgent:
                 # High 5: Ensure both from and to endpoint IDs are mapped to canonical IDs
                 canonical_from = canonical_id_map.get(edge.from_entity_id, edge.from_entity_id)
                 canonical_to = canonical_id_map.get(edge.to_entity_id, edge.to_entity_id)
+                if canonical_from == canonical_to:
+                    continue
                 if canonical_from != edge.from_entity_id or canonical_to != edge.to_entity_id:
                     edge = edge.model_copy(update={"from_entity_id": canonical_from, "to_entity_id": canonical_to})
 
@@ -313,12 +314,16 @@ class OrchestratorAgent:
             and entity_lookup[e.to_entity_id].entity_type == EntityType.INDIVIDUAL
         }
 
+        seed_ancestors: Set[str] = (
+            nx.ancestors(nx_graph, seed_entity.id) if nx_graph.has_node(seed_entity.id) else set()
+        )
+
         ubos = [
             entity_lookup[nid]
             for nid in active_controllers
             if nid not in corp_controlled
             and nid != seed_entity.id
-            and nx.has_path(nx_graph, source=nid, target=seed_entity.id)
+            and nid in seed_ancestors
         ]
 
         # 6. Determine Evidence Grade — per-path grading for UBO → seed ownership chains
@@ -327,7 +332,12 @@ class OrchestratorAgent:
         critical_chain_edges: Set[Tuple[str, str]] = set()
         for ubo in ubos:
             try:
-                paths = list(nx.all_simple_paths(nx_graph, source=ubo.id, target=seed_entity.id, cutoff=request.max_depth))
+                paths = list(
+                    itertools.islice(
+                        nx.all_simple_paths(nx_graph, source=ubo.id, target=seed_entity.id, cutoff=request.max_depth),
+                        50,
+                    )
+                )
                 for path in paths:
                     for i in range(len(path) - 1):
                         critical_chain_edges.add((path[i], path[i + 1]))
