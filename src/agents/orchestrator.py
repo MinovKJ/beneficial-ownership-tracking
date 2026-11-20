@@ -199,9 +199,11 @@ class OrchestratorAgent:
                         )
                         parent_entity = parent_entity.model_copy(update={"name": validated_entity_name})
 
-                    # Fuzzy entity resolution against existing graph nodes
+                    # Fuzzy entity resolution against existing graph nodes (strictly type-checked)
                     match, score = self.resolution.match_canonical(
-                        parent_entity.name, graph_memory.list_entities()
+                        parent_entity.name,
+                        graph_memory.list_entities(),
+                        candidate_type=parent_entity.entity_type,
                     )
 
                     if match and match.id != parent_entity.id:

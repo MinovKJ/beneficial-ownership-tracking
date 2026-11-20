@@ -5,7 +5,7 @@ import re
 import unicodedata
 from typing import List, Tuple, Optional, Dict
 
-from src.core.models import Entity
+from src.core.models import Entity, EntityType
 
 logger = logging.getLogger(__name__)
 
@@ -236,21 +236,33 @@ class EntityResolutionAgent:
         self,
         candidate_name: str,
         existing_entities: List[Entity],
+        candidate_type: Optional[EntityType] = None,
     ) -> Tuple[Optional[Entity], float]:
         """
         Compares a candidate name against existing canonical entities and their aliases.
 
         Steps:
-          1. String-similarity pass over all entities and aliases.
-          2. If the best string score is below threshold AND an embedding client
-             is available, run a semantic embedding pass for multilingual coverage.
+          1. Type compatibility: A Company cannot match an Individual, and vice versa.
+          2. String-similarity pass over all compatible entities and aliases.
+          3. If string score is below threshold AND embedding client is available:
+             Only compare embeddings if there is at least minimal character/token overlap
+             (similarity >= 0.25). This prevents topical language model false positives
+             (e.g. merging a tech parent company with an executive from the same firm).
 
         Returns: (matching_entity, confidence_score) if above threshold, else (None, best_score).
         """
         best_match: Optional[Entity] = None
         highest_score = 0.0
 
-        for entity in existing_entities:
+        # Enforce strict entity type separation: Company != Individual
+        compatible_entities = existing_entities
+        if candidate_type and candidate_type != EntityType.UNKNOWN:
+            compatible_entities = [
+                e for e in existing_entities
+                if e.entity_type == candidate_type or e.entity_type == EntityType.UNKNOWN
+            ]
+
+        for entity in compatible_entities:
             for name_to_check in [entity.name] + list(entity.aliases):
                 score = self.compute_similarity(candidate_name, name_to_check)
                 if score > highest_score:
@@ -262,19 +274,23 @@ class EntityResolutionAgent:
             return best_match, highest_score
 
         # Semantic embedding pass for multilingual / transliteration cases
-        if self._embedding_client and existing_entities:
+        # Crucial guard: Never merge based solely on semantic embedding if string similarity is < 0.25.
+        if self._embedding_client and compatible_entities:
             target_names = list(
                 dict.fromkeys(
                     name_to_check
-                    for entity in existing_entities
+                    for entity in compatible_entities
                     for name_to_check in [entity.name] + list(entity.aliases)
                 )
             )
             vectors = self._batch_get_embeddings([candidate_name] + target_names)
             candidate_vec = vectors.get(candidate_name)
             if candidate_vec:
-                for entity in existing_entities:
+                for entity in compatible_entities:
                     for name_to_check in [entity.name] + list(entity.aliases):
+                        str_sim = self.compute_similarity(candidate_name, name_to_check)
+                        if str_sim < 0.25:
+                            continue
                         entity_vec = vectors.get(name_to_check)
                         if entity_vec:
                             sem_score = self._cosine_similarity(candidate_vec, entity_vec)

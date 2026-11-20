@@ -1522,7 +1522,7 @@
       // Other nodes in an elliptical ring around center
       const otherNodes = nodes.filter(n => n.id !== seedId);
       const angleStep = (2 * Math.PI) / (otherNodes.length || 1);
-      const radiusX = 260, radiusY = 170;
+      const radiusX = 230, radiusY = 150;
 
       otherNodes.forEach((node, i) => {
         const angle = i * angleStep;
@@ -1574,7 +1574,7 @@
         text.setAttribute('font-family', 'Instrument Sans');
         text.setAttribute('fill', isConcerning ? '#B23A32' : '#5E5A52');
         text.setAttribute('text-anchor', 'middle');
-        text.textContent = edge.ownership_percentage ? `${edge.ownership_percentage}%` : edge.relationship;
+        text.textContent = edge.ownership_percentage ? `${edge.ownership_percentage}%` : edge.relationship.replace('_', ' ');
 
         const targetGroup = isConcerning ? concerningGroup : neutralGroup;
         targetGroup.appendChild(path);
@@ -1591,7 +1591,7 @@
                              (node.metadata && node.metadata.is_sanctioned);
 
         const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
-        g.setAttribute('class', 'node-interactive');
+        g.setAttribute('class', 'node-interactive cursor-pointer');
         g.setAttribute('transform', `translate(${pt.x}, ${pt.y})`);
         g.onclick = () => showNodeInspector(node);
 
@@ -1600,25 +1600,29 @@
           const circleColor = isSanctioned ? '#B23A32' : '#B9822B';
           const bgColor = isSanctioned ? '#FBECEB' : '#FAF5EA';
           const initials = node.name.split(' ').map(n => n[0]).slice(0, 2).join('');
+          const isUbo = (data.ultimate_beneficial_owners || []).some(u => u.id === node.id);
+          const roleLabel = isSanctioned ? 'Sanctioned PEP' : (isUbo ? 'Beneficial Owner' : (node.metadata && node.metadata.title ? node.metadata.title : 'Director / Officer'));
+          const displayName = node.name.length > 20 ? (node.name.slice(0, 18) + '…') : node.name;
 
           g.innerHTML = `
             <circle cx="0" cy="0" r="26" fill="#FFFDF9" stroke="${circleColor}" stroke-width="2.5" />
             <circle cx="0" cy="0" r="20" fill="${bgColor}" />
             <text x="0" y="5" font-family="Instrument Sans" font-size="11" font-weight="bold" fill="${circleColor}" text-anchor="middle">${initials}</text>
-            <text x="0" y="42" font-family="Instrument Sans" font-size="11" font-weight="600" fill="#1F1D1A" text-anchor="middle">${node.name.slice(0, 18)}</text>
-            <text x="0" y="54" font-family="Instrument Sans" font-size="9" fill="${circleColor}" font-weight="500" text-anchor="middle">${isSanctioned ? 'Sanctioned PEP' : 'Beneficial Owner'}</text>
+            <text x="0" y="42" font-family="Instrument Sans" font-size="11" font-weight="600" fill="#1F1D1A" text-anchor="middle">${displayName}</text>
+            <text x="0" y="54" font-family="Instrument Sans" font-size="9" fill="${circleColor}" font-weight="500" text-anchor="middle">${roleLabel}</text>
           `;
         } else {
           // Company Card (rounded rectangle)
           const stroke = isSeed ? '#D7263D' : (isSanctioned ? '#B23A32' : '#CFC9BC');
           const initials = node.name.split(' ').map(n => n[0]).slice(0, 2).join('');
+          const displayName = node.name.length > 18 ? (node.name.slice(0, 16) + '…') : node.name;
 
           g.innerHTML = `
-            <rect x="-65" y="-26" width="130" height="52" rx="9" fill="#FFFDF9" stroke="${stroke}" stroke-width="${isSeed ? '2.2' : '1.5'}" filter="drop-shadow(0 2px 4px rgba(45,35,20,0.08))" />
-            <circle cx="-42" cy="0" r="12" fill="${isSeed ? '#FCE9EB' : '#F2EFE8'}" />
-            <text x="-42" y="4" font-family="Instrument Sans" font-size="9" font-weight="bold" fill="${stroke}" text-anchor="middle">${initials}</text>
-            <text x="-22" y="-3" font-family="Instrument Sans" font-size="11" font-weight="600" fill="#1F1D1A">${node.name.slice(0, 15)}</text>
-            <text x="-22" y="11" font-family="Instrument Sans" font-size="9" fill="#8C877C">${node.jurisdiction || 'Corp'} · ${isSeed ? 'Subject' : 'Entity'}</text>
+            <rect x="-75" y="-28" width="150" height="56" rx="9" fill="#FFFDF9" stroke="${stroke}" stroke-width="${isSeed ? '2.2' : '1.5'}" filter="drop-shadow(0 2px 4px rgba(45,35,20,0.08))" />
+            <circle cx="-50" cy="0" r="13" fill="${isSeed ? '#FCE9EB' : '#F2EFE8'}" />
+            <text x="-50" y="4" font-family="Instrument Sans" font-size="9" font-weight="bold" fill="${stroke}" text-anchor="middle">${initials}</text>
+            <text x="-28" y="-4" font-family="Instrument Sans" font-size="11" font-weight="600" fill="#1F1D1A">${displayName}</text>
+            <text x="-28" y="11" font-family="Instrument Sans" font-size="9" fill="#8C877C">${node.jurisdiction || 'Corp'} · ${isSeed ? 'Subject' : 'Holding Entity'}</text>
           `;
         }
 
@@ -1637,7 +1641,17 @@
       document.getElementById('cardTitle').textContent = node.name;
       document.getElementById('cardCountry').textContent = node.jurisdiction || 'International';
       document.getElementById('cardType').textContent = node.entity_type === 'individual' ? 'Natural Person' : 'Corporate Body';
-      document.getElementById('cardOwnership').textContent = node.effective_ownership_percentage ? `${node.effective_ownership_percentage}%` : 'Disclosed Shareholder / Legal';
+      
+      const isUbo = (currentInvestigation && currentInvestigation.ultimate_beneficial_owners || []).some(u => u.id === node.id);
+      let stakeText = 'Disclosed Shareholder / Legal';
+      if (node.effective_ownership_percentage !== null && node.effective_ownership_percentage !== undefined) {
+        stakeText = `${node.effective_ownership_percentage}%`;
+      } else if (node.entity_type === 'individual' && !isUbo) {
+        stakeText = '0.0% (Director / Management Officer)';
+      } else if (node.entity_type === 'company' && currentInvestigation && node.id !== currentInvestigation.seed_entity.id) {
+        stakeText = 'Wholly-Owned Corporate Parent (100%)';
+      }
+      document.getElementById('cardOwnership').textContent = stakeText;
       
       const isSanctioned = (node.name && node.name.toLowerCase().includes('roldugin')) ||
                            (node.metadata && node.metadata.is_sanctioned);
@@ -1680,6 +1694,27 @@
           const isUbo = (currentInvestigation.ultimate_beneficial_owners || []).some(u => u.id === n.id);
           const isSanctioned = (n.name && n.name.toLowerCase().includes('roldugin')) || (n.metadata && n.metadata.is_sanctioned);
           const prov = (n.metadata && n.metadata.dataset === 'typology_benchmark') ? '🟡 Mock Benchmark' : '🟢 Real Record';
+          const isSeed = n.id === currentInvestigation.seed_entity.id;
+          let roleTitle = 'Holding Entity';
+          if (isUbo) {
+            roleTitle = 'Ultimate Beneficial Owner';
+          } else if (n.entity_type === 'individual') {
+            roleTitle = (n.metadata && n.metadata.title) ? n.metadata.title : 'Director / Officer';
+          } else if (isSeed) {
+            roleTitle = 'Target Subject Entity';
+          }
+
+          let stakeTitle = 'Indirect';
+          if (isUbo && n.effective_ownership_percentage) {
+            stakeTitle = `${n.effective_ownership_percentage}% (UBO)`;
+          } else if (n.entity_type === 'individual' && !isUbo) {
+            stakeTitle = '0.0% (Director / Executive)';
+          } else if (!isSeed && n.entity_type === 'company') {
+            stakeTitle = '100% (Parent Shareholder)';
+          } else if (isSeed) {
+            stakeTitle = 'Target';
+          }
+
           const tr = document.createElement('tr');
           tr.className = 'h-[44px] hover:bg-[#F9F7F2] transition-colors';
           tr.innerHTML = `
@@ -1687,9 +1722,9 @@
               <span class="w-2 h-2 rounded-full ${isSanctioned ? 'bg-brick' : (isUbo ? 'bg-sage' : 'bg-ochre')}"></span>
               ${n.name}
             </td>
-            <td class="py-2 text-ink-secondary">${isUbo ? 'Ultimate Beneficial Owner' : (n.entity_type === 'individual' ? 'Natural Person' : 'Holding Entity')}</td>
+            <td class="py-2 text-ink-secondary">${roleTitle}</td>
             <td class="py-2 text-ink-secondary">${n.jurisdiction || 'N/A'}</td>
-            <td class="py-2 font-mono font-medium ${isSanctioned ? 'text-brick' : 'text-ink'}">${n.effective_ownership_percentage ? n.effective_ownership_percentage + '%' : 'Indirect'}</td>
+            <td class="py-2 font-mono font-medium ${isSanctioned ? 'text-brick' : 'text-ink'}">${stakeTitle}</td>
             <td class="py-2"><span class="text-[11px] font-medium">${prov}</span></td>
             <td class="py-2 text-right">
               <button onclick='showNodeInspector(${JSON.stringify(n)})' class="text-clay hover:underline text-[12px] font-medium">Inspect</button>
@@ -1714,10 +1749,16 @@
           tr.className = 'h-[44px] hover:bg-[#F9F7F2] transition-colors';
           const src = e.citation ? e.citation.source : 'Registry Filing';
           const url = e.citation ? e.citation.url : 'https://bvifsc.vg/';
+          
+          const fromNode = (currentInvestigation.ownership_graph.nodes || []).find(n => n.id === e.from_entity_id);
+          const toNode = (currentInvestigation.ownership_graph.nodes || []).find(n => n.id === e.to_entity_id);
+          const fromName = fromNode ? fromNode.name : e.from_entity_id;
+          const toName = toNode ? toNode.name : e.to_entity_id;
+
           tr.innerHTML = `
-            <td class="py-2 font-medium text-ink">${e.from_entity_id}</td>
-            <td class="py-2 text-ink-secondary">${e.to_entity_id}</td>
-            <td class="py-2 font-medium">${e.relationship}</td>
+            <td class="py-2 font-medium text-ink">${fromName}</td>
+            <td class="py-2 text-ink-secondary">${toName}</td>
+            <td class="py-2 font-medium">${e.relationship.replace('_', ' ')}</td>
             <td class="py-2"><span class="px-2 py-0.5 rounded bg-sage-bg text-sage text-[10px] font-mono">${e.evidence_grade}</span></td>
             <td class="py-2 text-ink-muted text-[12px]">${src}</td>
             <td class="py-2 text-right">
