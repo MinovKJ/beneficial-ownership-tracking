@@ -235,7 +235,14 @@ def serve_dashboard():
     """Serves the bespoke Aegis KYB Intelligence editorial dashboard."""
     index_file = _STATIC_DIR / "index.html"
     if index_file.exists():
-        return FileResponse(index_file)
+        return FileResponse(
+            index_file,
+            headers={
+                "Cache-Control": "no-cache, no-store, must-revalidate",
+                "Pragma": "no-cache",
+                "Expires": "0",
+            },
+        )
     return Response(content="Aegis KYB Intelligence API is live.", media_type="text/plain")
 
 
