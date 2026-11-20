@@ -66,9 +66,11 @@ st.info(
 preset = st.selectbox(
     "Target Investigation Benchmark",
     [
-        "Brockville Corporation Ltd (BVI — Typology Benchmark: Circular Loops & Nominees)",
         "Sonnette Overseas Inc. (BVI — Real ICIJ Panama Papers Leak: Sergei Roldugin & Bank Rossiya)",
+        "MOSSFON SUBSCRIBERS LTD. (PA — Real Panama Papers: Massive Nominee Directorship Factory)",
+        "SANDALWOOD CONTINENTAL LTD. (BVI — Real ICIJ Panama Papers: Cross-Border Shell Layer)",
         "DEEP MIND TECHNOLOGIES LIMITED (GB — Real UK Companies House 07386347: Clean Enterprise)",
+        "Brockville Corporation Ltd (BVI — Typology Benchmark: Circular Loops & Nominees)",
         "Custom Entity Query",
     ],
     index=0,
@@ -76,6 +78,12 @@ preset = st.selectbox(
 
 if "Sonnette" in preset:
     default_name = "Sonnette Overseas Inc."
+    default_jur = "VG"
+elif "MOSSFON" in preset:
+    default_name = "MOSSFON SUBSCRIBERS LTD."
+    default_jur = "PA"
+elif "SANDALWOOD" in preset:
+    default_name = "SANDALWOOD CONTINENTAL LTD."
     default_jur = "VG"
 elif "DEEP MIND" in preset:
     default_name = "DEEP MIND TECHNOLOGIES LIMITED"
