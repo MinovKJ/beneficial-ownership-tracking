@@ -99,6 +99,28 @@
     .text-ink-secondary { color: var(--ink-secondary) !important; }
     .text-ink-muted { color: var(--ink-muted) !important; }
 
+    /* CRITICAL FOUC PREVENTION: Pre-load containment to prevent SVG blowout before Tailwind compiles */
+    aside {
+      width: 72px;
+      min-width: 72px;
+    }
+    aside svg, header svg, nav svg, button svg {
+      width: 20px !important;
+      height: 20px !important;
+      max-width: 20px !important;
+      max-height: 20px !important;
+    }
+    svg:not(#networkSvg):not(#miniMapSvg) {
+      max-width: 24px;
+      max-height: 24px;
+      display: inline-block;
+    }
+    .w-3\.5 { width: 14px !important; height: 14px !important; }
+    .w-4 { width: 16px !important; height: 16px !important; }
+    .w-5 { width: 20px !important; height: 20px !important; }
+    .w-6 { width: 24px !important; height: 24px !important; }
+    .hidden { display: none !important; }
+
     /* Structural containers */
     aside { background-color: var(--bg-rail) !important; border-color: var(--border) !important; }
     header { background-color: var(--bg-canvas) !important; border-color: var(--border) !important; }
@@ -301,7 +323,7 @@
     <div id="heroAnalyzingCard" class="relative z-10 flex flex-col items-center justify-center text-center p-6 max-w-lg pointer-events-auto" style="will-change: transform, opacity; transform-origin: center center;">
       
       <!-- Brand Crest / Pulsing Monogram -->
-      <div id="heroAnalyzingIcon" class="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl bg-clay text-white shadow-xl flex items-center justify-center font-serif font-extrabold text-2xl sm:text-3xl mb-5 transition-all duration-300">
+      <div id="heroAnalyzingIcon" class="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl shadow-xl flex items-center justify-center font-serif font-extrabold text-2xl sm:text-3xl mb-5 transition-all duration-300" style="background-color: #D7263D; color: #02182B;">
         <span class="animate-pulse">Æ</span>
       </div>
 
@@ -330,9 +352,9 @@
     <!-- ZONE A: SLIM LEFT RAIL (72px, expands on hover) -->
     <aside class="w-[72px] hover:w-[210px] transition-all duration-300 ease-out h-full bg-[#EFECE5] border-r border-paper-border flex flex-col justify-between py-5 px-3 z-30 shrink-0 group overflow-hidden shadow-[1px_0_4px_rgba(0,0,0,0.02)]">
       <div class="flex flex-col gap-6">
-        <!-- Brand Icon / Monogram (Clay #C96442 background) -->
+        <!-- Brand Icon / Monogram (Crimson #D7263D background with Navy Blue #02182B font) -->
         <div class="flex items-center gap-3 px-2 h-9">
-          <div class="w-9 h-9 rounded-lg flex items-center justify-center font-serif font-extrabold text-lg shadow-sm shrink-0" style="background-color: #C96442; color: #FFFDF9;">
+          <div class="w-9 h-9 rounded-lg flex items-center justify-center font-serif font-extrabold text-lg shadow-sm shrink-0" style="background-color: #D7263D; color: #02182B;">
             Æ
           </div>
           <div class="opacity-0 group-hover:opacity-100 transition-opacity duration-200 whitespace-nowrap overflow-hidden">
@@ -345,7 +367,7 @@
         <nav class="flex flex-col gap-1.5 mt-2">
           <!-- Active Cases -->
           <a href="#" class="flex items-center gap-3.5 px-3 py-2.5 rounded-lg bg-[#E5E1D8] text-ink font-medium text-[13px] transition-colors">
-            <svg class="w-5 h-5 shrink-0 text-clay" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+            <svg width="20" height="20" class="w-5 h-5 shrink-0 text-clay" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
               <path stroke-linecap="round" stroke-linejoin="round" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" />
             </svg>
             <span class="opacity-0 group-hover:opacity-100 transition-opacity duration-200 whitespace-nowrap">Cases</span>
@@ -353,7 +375,7 @@
 
           <!-- Search registry -->
           <a href="#" onclick="document.getElementById('topSearchInput').focus();" class="flex items-center gap-3.5 px-3 py-2.5 rounded-lg hover:bg-[#E5E1D8]/60 text-ink-secondary hover:text-ink font-normal text-[13px] transition-colors">
-            <svg class="w-5 h-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+            <svg width="20" height="20" class="w-5 h-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
               <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z" />
             </svg>
             <span class="opacity-0 group-hover:opacity-100 transition-opacity duration-200 whitespace-nowrap">Search registry</span>
@@ -361,7 +383,7 @@
 
           <!-- Monitoring -->
           <a href="#" onclick="switchDrawerTab('audit')" class="flex items-center gap-3.5 px-3 py-2.5 rounded-lg hover:bg-[#E5E1D8]/60 text-ink-secondary hover:text-ink font-normal text-[13px] transition-colors">
-            <svg class="w-5 h-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+            <svg width="20" height="20" class="w-5 h-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
               <path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
             </svg>
             <span class="opacity-0 group-hover:opacity-100 transition-opacity duration-200 whitespace-nowrap">Audit Hash Chain</span>
@@ -369,7 +391,7 @@
 
           <!-- Reports / Swagger Docs -->
           <a href="/docs" target="_blank" class="flex items-center gap-3.5 px-3 py-2.5 rounded-lg hover:bg-[#E5E1D8]/60 text-ink-secondary hover:text-ink font-normal text-[13px] transition-colors">
-            <svg class="w-5 h-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+            <svg width="20" height="20" class="w-5 h-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
               <path stroke-linecap="round" stroke-linejoin="round" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
             </svg>
             <span class="opacity-0 group-hover:opacity-100 transition-opacity duration-200 whitespace-nowrap">API Docs (Swagger)</span>
@@ -377,7 +399,7 @@
 
           <!-- Classic View Switcher Link -->
           <a href="http://localhost:8501" target="_blank" class="flex items-center gap-3.5 px-3 py-2.5 rounded-lg hover:bg-[#E5E1D8]/60 text-ink-secondary hover:text-ink font-normal text-[13px] transition-colors" title="Launch Classic View">
-            <svg class="w-5 h-5 shrink-0 text-ink-secondary group-hover:text-ink" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5">
+            <svg width="20" height="20" class="w-5 h-5 shrink-0 text-ink-secondary group-hover:text-ink" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5">
               <rect x="3" y="4" width="18" height="12" rx="2" stroke-linejoin="round"/>
               <path stroke-linecap="round" d="M8 20h8m-4-4v4"/>
             </svg>
@@ -390,7 +412,7 @@
       <div class="flex flex-col gap-3">
         <!-- Warm Dark Toggle -->
         <button id="themeToggle" class="flex items-center gap-3.5 px-3 py-2 rounded-lg hover:bg-[#E5E1D8]/60 text-ink-secondary hover:text-ink font-normal text-[13px] transition-colors" title="Toggle warm dark mode">
-          <svg class="w-5 h-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+          <svg width="20" height="20" class="w-5 h-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
             <path stroke-linecap="round" stroke-linejoin="round" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z" />
           </svg>
           <span id="themeToggleLabel" class="opacity-0 group-hover:opacity-100 transition-opacity duration-200 whitespace-nowrap">Dark variant</span>
@@ -420,7 +442,7 @@
         <!-- Mobile-Only Brand Header Bar (Hidden on Desktop) -->
         <div class="hidden mobile-header-branding items-center justify-between pb-2 mb-1 border-b border-paper-border w-full">
           <div class="flex items-center gap-2.5">
-            <div class="w-7 h-7 rounded-md flex items-center justify-center font-serif font-extrabold text-sm shadow-xs shrink-0" style="background-color: #C96442; color: #FFFDF9;">
+            <div class="w-7 h-7 rounded-md flex items-center justify-center font-serif font-extrabold text-sm shadow-xs shrink-0" style="background-color: #D7263D; color: #02182B;">
               Æ
             </div>
             <div>
@@ -456,7 +478,7 @@
         <!-- Center: Search input with dropdown -->
         <div class="relative flex-1 min-w-[360px] max-w-[540px]">
           <div class="relative flex items-center">
-            <svg class="absolute left-3.5 w-4 h-4 text-ink-muted pointer-events-none" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <svg width="16" height="16" class="absolute left-3.5 w-4 h-4 text-ink-muted pointer-events-none" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
               <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z" />
             </svg>
             <input 
@@ -790,7 +812,7 @@
             <!-- Initial Empty State Placeholder -->
             <div id="initialMapPlaceholder" class="absolute inset-0 flex flex-col items-center justify-center pointer-events-none p-6 text-center z-10">
               <div class="p-6 rounded-2xl bg-paper-card border border-paper-border shadow-soft-dossier max-w-sm pointer-events-auto">
-                <div class="w-12 h-12 rounded-xl bg-[#FCE9EB] text-clay flex items-center justify-center font-serif font-bold text-xl mx-auto mb-3">
+                <div class="w-12 h-12 rounded-xl flex items-center justify-center font-serif font-extrabold text-2xl mx-auto mb-3 shadow-sm" style="background-color: #D7263D; color: #02182B;">
                   Æ
                 </div>
                 <h4 class="font-serif font-semibold text-[17px] text-ink">Autonomous Ownership Map</h4>
