@@ -1,0 +1,150 @@
+"""
+Interactive KYB Compliance & Beneficial Ownership Intelligence Dashboard.
+Powered by Google Gemini 3.8 Flash, Multi-Agent Traversal, and Graph Analytics.
+"""
+import streamlit as st
+import json
+import pandas as pd
+from typing import Optional
+
+from src.core.models import VerificationRequest, RiskFlag, EvidenceGrade, ComplianceRecommendation
+from src.agents.orchestrator import OrchestratorAgent
+from src.agents.report_generator import ReportGeneratorAgent
+from src.core.storage import StorageManager
+from src.config import settings
+
+st.set_page_config(
+    page_title="Beneficial Ownership Intelligence | Google Cloud",
+    page_icon="🛡️",
+    layout="wide",
+)
+
+# Custom Styling
+st.markdown("""
+<style>
+    .metric-card {
+        background-color: #1E222D;
+        border-radius: 8px;
+        padding: 16px;
+        border-left: 4px solid #1A73E8;
+    }
+    .badge-approved { background-color: #137333; color: white; padding: 4px 8px; border-radius: 4px; font-weight: bold; }
+    .badge-review { background-color: #E37400; color: white; padding: 4px 8px; border-radius: 4px; font-weight: bold; }
+    .badge-edd { background-color: #D93025; color: white; padding: 4px 8px; border-radius: 4px; font-weight: bold; }
+    .badge-reject { background-color: #A50E0E; color: white; padding: 4px 8px; border-radius: 4px; font-weight: bold; }
+</style>
+""", unsafe_allow_html=True)
+
+# Sidebar
+st.sidebar.title("KYB Infrastructure")
+st.sidebar.markdown(f"**GCP Project**: `{settings.gcp_project_id or 'Local'}`")
+st.sidebar.markdown(f"**Gemini Model**: `{settings.gemini_model}`")
+st.sidebar.markdown(f"**Embedding**: `{settings.embedding_model}`")
+st.sidebar.markdown(f"**Live Gemini Key**: `{'Active' if settings.google_api_key else 'Offline Fallback'}`")
+
+# Header
+st.title("Autonomous Beneficial Ownership & KYB Intelligence")
+st.caption("Multi-Agent Graph Traversal, Topological Risk Scoring, and Gemini Compliance Synthesis")
+
+# Inputs
+col1, col2, col3 = st.columns([3, 1, 1])
+with col1:
+    entity_name = st.text_input("Target Entity Name", value="Brockville Corporation Ltd")
+with col2:
+    jurisdiction = st.text_input("Jurisdiction (ISO)", value="VG")
+with col3:
+    max_depth = st.slider("Traversal Depth (Hops)", min_value=1, max_value=6, value=3)
+
+# Storage & Agent Setup
+@st.cache_resource
+def get_agents():
+    storage = StorageManager()
+    orchestrator = OrchestratorAgent(storage=storage)
+    report_agent = ReportGeneratorAgent()
+    return orchestrator, report_agent, storage
+
+orchestrator, report_agent, storage = get_agents()
+
+if st.button("Run KYB Investigation", type="primary"):
+    with st.spinner("Executing multi-hop registry traversal and entity resolution..."):
+        req = VerificationRequest(
+            entity_name=entity_name,
+            jurisdiction=jurisdiction or None,
+            max_depth=max_depth,
+        )
+        response = orchestrator.run_investigation(req)
+        storage.save_investigation(response)
+
+        # Generate Gemini Summary
+        summary = report_agent.generate_report(response)
+
+        st.success(f"Investigation Complete: `{response.investigation_id}`")
+
+        # Top Metric Row
+        m1, m2, m3, m4 = st.columns(4)
+        m1.metric("Risk Score", f"{response.risk_score:.2f} / 1.00")
+        m2.metric("Entities Traversed", len(response.ownership_graph.nodes))
+        m3.metric("Relationship Edges", len(response.ownership_graph.edges))
+        m4.metric("Evidence Grade", response.evidence_grade.value)
+
+        # Disposition Badge
+        rec = summary.recommendation.value
+        if rec == "APPROVE":
+            badge_html = f"<span class='badge-approved'>{rec}</span>"
+        elif rec == "STANDARD_REVIEW":
+            badge_html = f"<span class='badge-review'>{rec}</span>"
+        elif rec == "ENHANCED_DUE_DILIGENCE":
+            badge_html = f"<span class='badge-edd'>{rec}</span>"
+        else:
+            badge_html = f"<span class='badge-reject'>{rec}</span>"
+
+        st.markdown(f"### Compliance Disposition: {badge_html}", unsafe_allow_html=True)
+        st.write("")
+
+        # Two-column layout: Findings & Graph
+        left_col, right_col = st.columns([1, 1])
+
+        with left_col:
+            st.subheader("Ultimate Beneficial Owners (UBO)")
+            if response.ultimate_beneficial_owners:
+                ubo_data = []
+                for u in response.ultimate_beneficial_owners:
+                    ubo_data.append({
+                        "Name": u.name,
+                        "Type": u.entity_type.value,
+                        "Jurisdiction": u.jurisdiction or "N/A",
+                        "Effective Ownership": f"{u.effective_ownership_percentage}%" if u.effective_ownership_percentage else "Sole Control / Disclosed",
+                    })
+                st.dataframe(pd.DataFrame(ubo_data), use_container_width=True)
+            else:
+                st.info("No natural person UBOs identified above threshold.")
+
+            st.subheader("Topological & Attribute Risk Flags")
+            if response.risk_flags:
+                for flag in response.risk_flags:
+                    st.warning(f"⚠️ {flag.value.replace('_', ' ').title()}")
+            else:
+                st.success("No elevated risk indicators detected.")
+
+            st.subheader("Executive Compliance Summary (Gemini 3.8 Flash)")
+            st.markdown(f"**Executive Narrative**: {summary.executive_summary}")
+            st.markdown(f"**Ownership Structure**: {summary.ownership_structure_analysis}")
+            st.markdown(f"**Evidence Quality**: `{summary.evidence_quality}`")
+
+        with right_col:
+            st.subheader("Ownership Hierarchy & Chain of Control")
+            edge_list = []
+            for edge in response.ownership_graph.edges:
+                edge_list.append({
+                    "From Entity": edge.from_entity_id,
+                    "To Entity": edge.to_entity_id,
+                    "Relationship": edge.relationship.value,
+                    "Declared Stake": f"{edge.ownership_percentage}%" if edge.ownership_percentage is not None else "N/A",
+                    "Grade": edge.evidence_grade.value,
+                    "Source Citation": edge.citation.source if edge.citation else "Uncited",
+                })
+            st.dataframe(pd.DataFrame(edge_list), use_container_width=True)
+
+            with st.expander("View Immutable Audit Trail"):
+                audit_entries = storage.get_audit_trail(response.audit_log_id)
+                st.json([e.model_dump() for e in audit_entries])

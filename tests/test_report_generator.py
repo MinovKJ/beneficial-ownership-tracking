@@ -34,7 +34,7 @@ def test_rule_based_report_high_risk():
         audit_log_id="audit_report_test",
     )
 
-    report = agent.generate_report(response)
+    report = agent._generate_rule_based(response)
 
     assert isinstance(report, ComplianceSummary)
     assert "Target Offshore Holdings Ltd" in report.executive_summary
@@ -67,7 +67,7 @@ def test_rule_based_report_low_risk():
         audit_log_id="audit_low_risk",
     )
 
-    report = agent.generate_report(response)
+    report = agent._generate_rule_based(response)
     assert report.recommendation == ComplianceRecommendation.APPROVE
 
 
@@ -93,6 +93,6 @@ def test_rule_based_report_sanctions_match_rejects():
         audit_log_id="audit_sanctions",
     )
 
-    report = agent.generate_report(response)
+    report = agent._generate_rule_based(response)
     assert report.recommendation == ComplianceRecommendation.REJECT
 

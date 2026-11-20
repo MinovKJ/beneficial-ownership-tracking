@@ -11,6 +11,8 @@ class Settings(BaseSettings):
     google_api_key: Optional[str] = None
     gcp_project_id: Optional[str] = None
     gcp_region: str = "us-central1"
+    gemini_model: str = "gemini-3.8-flash"
+    embedding_model: str = "gemini-embedding-2"
 
     # Registry API Keys (optional for live connectors)
     opencorporates_api_key: Optional[str] = None

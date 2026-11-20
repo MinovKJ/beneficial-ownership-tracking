@@ -78,12 +78,12 @@ class EntityResolutionAgent:
                 return
             from google import genai  # type: ignore
             self._embedding_client = genai.Client(api_key=settings.google_api_key)
-            logger.info("EntityResolutionAgent: semantic embedding client initialised (text-embedding-004).")
+            logger.info("EntityResolutionAgent: semantic embedding client initialised (%s).", settings.embedding_model)
         except Exception as exc:
             logger.debug("EntityResolutionAgent: semantic embeddings unavailable (%s). Using string similarity only.", exc)
 
     def _get_embedding(self, text: str) -> Optional[List[float]]:
-        """Returns a text-embedding-004 vector for the given text, or None on failure.
+        """Returns an embedding vector for the given text, or None on failure.
         Results are cached per session keyed on the normalized form to avoid redundant
         API round-trips for the same name in different cases or punctuation variants."""
         if not self._embedding_client:
@@ -92,11 +92,11 @@ class EntityResolutionAgent:
         if cache_key in self._embedding_cache:
             return self._embedding_cache[cache_key]
         try:
-            from google.genai import types as genai_types  # type: ignore
+            from src.config import settings
+            emb_model = getattr(settings, "embedding_model", "gemini-embedding-2")
             response = self._embedding_client.models.embed_content(
-                model="text-embedding-004",
-                content=text,
-                config=genai_types.EmbedContentConfig(task_type="SEMANTIC_SIMILARITY"),
+                model=emb_model,
+                contents=text,
             )
             vec = response.embeddings[0].values
             if len(self._embedding_cache) >= 1000:
@@ -108,6 +108,8 @@ class EntityResolutionAgent:
             self._embedding_cache[cache_key] = vec
             return vec
         except Exception as exc:
+            logger.debug("Embedding call failed for '%s': %s", text, exc)
+            return None
             logger.debug("Embedding call failed for '%s': %s", text, exc)
             return None
 
@@ -139,11 +141,11 @@ class EntityResolutionAgent:
         missing = [t for t in texts if norm_map[t] not in self._embedding_cache]
         if missing:
             try:
-                from google.genai import types as genai_types  # type: ignore
+                from src.config import settings
+                emb_model = getattr(settings, "embedding_model", "gemini-embedding-2")
                 response = self._embedding_client.models.embed_content(
-                    model="text-embedding-004",
+                    model=emb_model,
                     contents=missing,
-                    config=genai_types.EmbedContentConfig(task_type="SEMANTIC_SIMILARITY"),
                 )
                 for text, emb in zip(missing, response.embeddings):
                     vec = emb.values
