@@ -1,9 +1,10 @@
+import hashlib
 import json
 import logging
 import sqlite3
 from contextlib import contextmanager
 from threading import Lock
-from typing import Generator, List, Optional
+from typing import Generator, List, Optional, Tuple
 
 from src.config import settings
 from src.core.models import AuditEntry, VerificationResponse
@@ -70,9 +71,20 @@ class StorageManager:
                         timestamp     TEXT    NOT NULL,
                         agent         TEXT    NOT NULL,
                         action        TEXT    NOT NULL,
-                        details_json  TEXT    NOT NULL
+                        details_json  TEXT    NOT NULL,
+                        entry_hash    TEXT,
+                        prev_hash     TEXT
                     )
                 """)
+                # Safe column additions if migrating from older schema
+                try:
+                    conn.execute("ALTER TABLE audit_logs ADD COLUMN entry_hash TEXT")
+                except sqlite3.OperationalError:
+                    pass
+                try:
+                    conn.execute("ALTER TABLE audit_logs ADD COLUMN prev_hash TEXT")
+                except sqlite3.OperationalError:
+                    pass
                 # Prevents duplicate audit rows while allowing distinct events in the same millisecond.
                 conn.execute("""
                     CREATE UNIQUE INDEX IF NOT EXISTS idx_audit_unique
@@ -123,27 +135,50 @@ class StorageManager:
 
     def save_audit_trail(self, audit_log_id: str, entries: List[AuditEntry]) -> None:
         """
-        Persists audit entries. Duplicate rows (same log_id + agent + action + timestamp)
-        are silently ignored via INSERT OR IGNORE to maintain idempotency.
+        Persists audit entries with cryptographic SHA-256 block hash chaining.
+        Duplicate rows (same log_id + agent + action + timestamp) are silently ignored via
+        INSERT OR IGNORE to maintain idempotency.
         """
         with _sqlite_write_lock:
             with self._connection() as conn:
+                cur = conn.execute(
+                    "SELECT entry_hash FROM audit_logs WHERE audit_log_id = ? ORDER BY rowid DESC LIMIT 1",
+                    (audit_log_id,)
+                )
+                last_row = cur.fetchone()
+                current_prev_hash = (
+                    last_row["entry_hash"]
+                    if last_row and last_row["entry_hash"]
+                    else "GENESIS_ROOT_0000000000000000"
+                )
+
+                rows_to_insert = []
+                for entry in entries:
+                    details_str = json.dumps(entry.details, default=str, sort_keys=True)
+                    if not entry.prev_hash:
+                        entry.prev_hash = current_prev_hash
+                    if not entry.entry_hash:
+                        hash_payload = f"{entry.prev_hash}:{entry.timestamp}:{entry.agent}:{entry.action}:{details_str}"
+                        entry.entry_hash = hashlib.sha256(hash_payload.encode("utf-8")).hexdigest()
+                    current_prev_hash = entry.entry_hash
+
+                    rows_to_insert.append((
+                        audit_log_id,
+                        entry.timestamp,
+                        entry.agent,
+                        entry.action,
+                        details_str,
+                        entry.entry_hash,
+                        entry.prev_hash,
+                    ))
+
                 conn.executemany(
                     """
                     INSERT OR IGNORE INTO audit_logs
-                        (audit_log_id, timestamp, agent, action, details_json)
-                    VALUES (?, ?, ?, ?, ?)
+                        (audit_log_id, timestamp, agent, action, details_json, entry_hash, prev_hash)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
                     """,
-                    [
-                        (
-                            audit_log_id,
-                            entry.timestamp,
-                            entry.agent,
-                            entry.action,
-                            json.dumps(entry.details, default=str),
-                        )
-                        for entry in entries
-                    ],
+                    rows_to_insert,
                 )
                 conn.commit()
 
@@ -152,7 +187,7 @@ class StorageManager:
     ) -> List[AuditEntry]:
         """Retrieves audit entries for an investigation with optional pagination."""
         query = """
-            SELECT timestamp, agent, action, details_json
+            SELECT timestamp, agent, action, details_json, entry_hash, prev_hash
             FROM audit_logs
             WHERE audit_log_id = ?
             ORDER BY rowid ASC
@@ -176,7 +211,34 @@ class StorageManager:
                         agent=row["agent"],
                         action=row["action"],
                         details=details,
+                        entry_hash=row["entry_hash"],
+                        prev_hash=row["prev_hash"],
                     )
                 )
             return entries
+
+    def verify_audit_trail_integrity(self, audit_log_id: str) -> Tuple[bool, str]:
+        """
+        Cryptographically verifies the SHA-256 hash chain of the audit trail.
+        Returns (is_valid: bool, verification_message: str).
+        """
+        entries = self.get_audit_trail(audit_log_id)
+        if not entries:
+            return False, "No audit entries found for investigation."
+
+        expected_prev = "GENESIS_ROOT_0000000000000000"
+        for idx, entry in enumerate(entries):
+            if not entry.entry_hash:
+                return False, f"Entry at index {idx} lacks a cryptographic hash."
+            if entry.prev_hash != expected_prev:
+                return False, f"Hash chain broken at index {idx}: expected prev_hash '{expected_prev}', got '{entry.prev_hash}'."
+            details_str = json.dumps(entry.details, default=str, sort_keys=True)
+            recomputed = hashlib.sha256(
+                f"{entry.prev_hash}:{entry.timestamp}:{entry.agent}:{entry.action}:{details_str}".encode("utf-8")
+            ).hexdigest()
+            if recomputed != entry.entry_hash:
+                return False, f"Tamper detected at index {idx}: recomputed '{recomputed}' != recorded '{entry.entry_hash}'."
+            expected_prev = entry.entry_hash
+
+        return True, f"Cryptographic integrity verified: {len(entries)} chained entries intact."
 

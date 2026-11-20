@@ -105,6 +105,8 @@ class AuditEntry(BaseModel):
     agent: str
     action: str
     details: Dict[str, Any] = Field(default_factory=dict)
+    entry_hash: Optional[str] = Field(None, description="SHA-256 cryptographic hash of this log entry")
+    prev_hash: Optional[str] = Field(None, description="SHA-256 cryptographic hash of predecessor log entry")
 
 
 class VerificationRequest(BaseModel):
