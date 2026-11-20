@@ -183,7 +183,15 @@ class ReportGeneratorAgent:
 
     def _generate_rule_based(self, response: VerificationResponse) -> ComplianceSummary:
         """Deterministic compliance report used when Gemini is unavailable or fails."""
-        risk_level = "HIGH" if response.risk_score >= 0.6 else "MEDIUM" if response.risk_score >= 0.3 else "LOW"
+        # Risk label mapping: 0.00-0.39 Low, 0.40-0.69 Elevated, 0.70-0.89 High, 0.90-1.00 Critical
+        if response.risk_score >= 0.90:
+            risk_level = "CRITICAL"
+        elif response.risk_score >= 0.70:
+            risk_level = "HIGH"
+        elif response.risk_score >= 0.40:
+            risk_level = "ELEVATED"
+        else:
+            risk_level = "LOW"
 
         # Derive structured recommendation from risk score
         if any(f.value == "sanctions_match" for f in response.risk_flags):
