@@ -191,7 +191,7 @@ def build_pdf(filename="Project_Briefing_and_Guide.pdf"):
         "unmasks the real human beings (Ultimate Beneficial Owners or <b>UBOs</b>) hiding behind complex, "
         "cross-border corporate shell companies. While human compliance teams currently take <b>3 to 10 days</b> "
         "and spend up to <b>$150 per check</b> manually piecing together global registry records, our autonomous "
-        "multi-agent platform completes full multi-hop investigations in <b>under 5 seconds</b> with mathematical "
+        "multi-agent platform completes full multi-hop investigations in <b>under 10 seconds</b> (avg. 3 to 6 seconds) with mathematical "
         "precision and deterministic auditability.",
         body_style
     ))
@@ -225,7 +225,7 @@ def build_pdf(filename="Project_Briefing_and_Guide.pdf"):
         [
             Paragraph("<b>2. Crawl</b>", body_style),
             Paragraph("Registry Crawler", body_style),
-            Paragraph("Autonomously queries official company registers (UK Companies House, offshore registers) to pull directors and shareholders.", body_style)
+            Paragraph("Autonomously queries official company registers (UK Companies House live API, GLEIF Global LEI, and verified investigative datasets including the ICIJ Panama Papers).", body_style)
         ],
         [
             Paragraph("<b>3. Resolve</b>", body_style),
@@ -306,7 +306,7 @@ def build_pdf(filename="Project_Briefing_and_Guide.pdf"):
         [
             Paragraph("<b>Tier-1 Banks & Neo-Banks</b>", body_style),
             Paragraph("Commercial onboarding takes 5 to 15 days; high analyst labor costs.", body_style),
-            Paragraph("Reduces turnaround to 5 seconds; saves over 80% per verification check.", body_style)
+            Paragraph("Reduces turnaround to under 10 seconds; saves over 80% per verification check.", body_style)
         ],
         [
             Paragraph("<b>B2B Fintechs & Payment Gateways</b> (Stripe, Adyen, Razorpay)", body_style),
@@ -426,7 +426,7 @@ def build_pdf(filename="Project_Briefing_and_Guide.pdf"):
         [
             Paragraph("<b>3. Run Target</b>", body_style),
             Paragraph("Enter 'Brockville Corporation Ltd', Jurisdiction 'VG', Depth 3, click Run.", body_style),
-            Paragraph("'Notice sub-second multi-hop traversal uncovering Johan Smyth as 100% UBO through circular loops.'", body_style)
+            Paragraph("'Notice rapid multi-hop traversal uncovering Johan Smyth as 100% UBO through circular loops.'", body_style)
         ],
         [
             Paragraph("<b>4. Show AI Report</b>", body_style),

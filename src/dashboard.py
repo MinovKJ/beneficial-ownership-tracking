@@ -52,6 +52,16 @@ st.sidebar.info("**Data Pipeline**: Live UK Companies House, OpenCorporates & GL
 st.title("Autonomous Beneficial Ownership & KYB Intelligence")
 st.caption("Multi-Agent Graph Traversal, Topological Risk Scoring, and Gemini Compliance Synthesis")
 
+# Data Source & Benchmark Transparency Banner (Truth-Check Aligned)
+st.info(
+    "💡 **Data Sources & Benchmark Disclosure**: "
+    "Pre-indexed records for **Sonnette Overseas** utilize verified, real **ICIJ Panama Papers** leak records; "
+    "**DEEP MIND TECHNOLOGIES** utilizes real **UK Companies House** public records. "
+    "**Brockville Corporation** demonstrates complex cross-border typology benchmark detection (circular loops & nominee factories). "
+    "Live open queries connect to the **GLEIF Global LEI Register** (free & open); "
+    "set `COMPANIES_HOUSE_API_KEY` in `.env` for direct live UK company registry lookups."
+)
+
 # Quick Preset Selector
 preset = st.selectbox(
     "Target Investigation Benchmark",

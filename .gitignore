@@ -34,6 +34,8 @@ ENV/
 # Database & runtime
 *.db
 *.sqlite3
+offshoreleaks datas/
+*.zip
 
 # Testing & Coverage
 .pytest_cache/

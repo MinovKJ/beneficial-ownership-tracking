@@ -166,15 +166,13 @@ class RiskScoringAgent:
         for node in inv_graph.nodes:
             if node.metadata.get("sanctions_match") or node.metadata.get("is_sanctioned"):
                 flags.add(RiskFlag.SANCTIONS_MATCH)
-                break
-            if screener and node.name:
+            elif screener and node.name:
                 try:
                     matched, _source = screener.is_sanctioned(node.name)
                     if matched:
                         node.metadata["sanctions_match"] = True
                         node.metadata["sanctions_source"] = _source
                         flags.add(RiskFlag.SANCTIONS_MATCH)
-                        break
                 except Exception:
                     pass
 
