@@ -182,9 +182,9 @@
     <!-- ZONE A: SLIM LEFT RAIL (72px, expands on hover) -->
     <aside class="w-[72px] hover:w-[210px] transition-all duration-300 ease-out h-full bg-[#EFECE5] border-r border-paper-border flex flex-col justify-between py-5 px-3 z-30 shrink-0 group overflow-hidden shadow-[1px_0_4px_rgba(0,0,0,0.02)]">
       <div class="flex flex-col gap-6">
-        <!-- Brand Icon / Monogram -->
+        <!-- Brand Icon / Monogram (Crimson #D7263D) -->
         <div class="flex items-center gap-3 px-2 h-9">
-          <div class="w-9 h-9 rounded-lg bg-clay text-white flex items-center justify-center font-serif font-bold text-lg shadow-sm shrink-0">
+          <div class="w-9 h-9 rounded-lg text-white flex items-center justify-center font-serif font-bold text-lg shadow-sm shrink-0" style="background-color: #D7263D;">
             Æ
           </div>
           <div class="opacity-0 group-hover:opacity-100 transition-opacity duration-200 whitespace-nowrap overflow-hidden">
@@ -287,7 +287,7 @@
         </div>
 
         <!-- Center: Search input with dropdown -->
-        <div class="relative flex-1 max-w-[460px]">
+        <div class="relative flex-1 max-w-[540px]">
           <div class="relative flex items-center">
             <svg class="absolute left-3.5 w-4 h-4 text-ink-muted pointer-events-none" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
               <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z" />
@@ -295,53 +295,72 @@
             <input 
               type="text" 
               id="topSearchInput"
-              placeholder="Search target entity (e.g. Sonnette, DeepMind, Brockville)..." 
-              class="w-full h-[36px] bg-paper-card border border-paper-border rounded-lg pl-9 pr-20 text-[13px] text-ink placeholder:text-ink-muted focus:outline-none focus:border-clay focus:ring-1 focus:ring-clay/30 transition-all shadow-sm"
+              placeholder="Search target entity (e.g. Sonnette, DeepMind)..." 
+              class="w-full h-[38px] bg-paper-card border border-paper-border rounded-lg pl-9 pr-28 text-[13px] text-ink placeholder:text-ink-muted focus:outline-none focus:border-clay focus:ring-1 focus:ring-clay/30 transition-all shadow-sm"
             />
-            <div class="absolute right-2.5 flex items-center gap-1.5">
-              <span id="searchSpinner" class="hidden text-clay text-[11px] font-medium live-pulse">Analyzing...</span>
-              <span class="px-1.5 py-0.5 rounded bg-[#EDE9E0] text-[10px] text-ink-muted font-mono border border-paper-border">↵ Enter</span>
+            <div class="absolute right-2.5 flex items-center">
+              <div id="searchSpinner" class="hidden flex items-center gap-1.5 px-2 py-0.5 rounded bg-clay/15 text-clay text-[11px] font-medium live-pulse">
+                <span class="w-1.5 h-1.5 rounded-full bg-clay animate-ping"></span>
+                <span>Analyzing...</span>
+              </div>
+              <span id="searchEnterBadge" class="px-2 py-0.5 rounded bg-[#EDE9E0] text-[10px] text-ink-muted font-mono border border-paper-border pointer-events-none">↵ Enter</span>
             </div>
           </div>
 
-          <!-- Dropdown suggestions -->
-          <div id="searchDropdown" class="hidden absolute left-0 right-0 top-[42px] bg-paper-card border border-paper-border rounded-lg shadow-floating-card py-2 z-50">
-            <div class="px-3 py-1.5 text-[11px] font-medium text-ink-muted uppercase tracking-wider">Curated Investigation Benchmarks</div>
+          <!-- Dropdown suggestions (Clean 2-line layout, zero text collisions) -->
+          <div id="searchDropdown" class="hidden absolute left-0 w-full min-w-[500px] max-w-[580px] top-[44px] bg-paper-card border border-paper-border rounded-xl shadow-floating-card p-2 z-50">
+            <div class="px-3.5 py-1.5 text-[10px] font-semibold text-ink-muted uppercase tracking-wider">Curated Investigation Benchmarks</div>
             
-            <div onclick="executeInvestigation('Sonnette Overseas Inc.', 'VG')" class="cursor-pointer px-3 py-2 hover:bg-[#F5F2EB] flex items-center justify-between text-[13px]">
-              <div class="flex items-center gap-2">
-                <span class="w-2 h-2 rounded-full bg-brick"></span>
-                <span class="font-medium text-ink">Sonnette Overseas Inc.</span>
-                <span class="text-ink-muted text-[11px]">BVI · Real ICIJ Panama Papers (Sergei Roldugin)</span>
+            <div onclick="executeInvestigation('Sonnette Overseas Inc.', 'VG')" class="cursor-pointer px-3.5 py-2.5 hover:bg-[#F5F2EB] dark:hover:bg-[#282622] rounded-lg transition-colors flex items-center justify-between gap-3">
+              <div class="flex items-center gap-3 min-w-0 flex-1">
+                <span class="w-2.5 h-2.5 rounded-full bg-brick shrink-0"></span>
+                <div class="flex flex-col min-w-0">
+                  <span class="font-medium text-ink text-[13px] leading-tight truncate">Sonnette Overseas Inc.</span>
+                  <span class="text-ink-muted text-[11px] leading-tight truncate mt-0.5">BVI · Real ICIJ Panama Papers (Sergei Roldugin & Bank Rossiya)</span>
+                </div>
               </div>
-              <span class="text-[10px] px-1.5 py-0.5 rounded bg-brick-bg text-brick font-medium">Real Leak</span>
+              <span class="shrink-0 text-[10px] px-2 py-0.5 rounded-full bg-brick-bg text-brick font-medium border border-brick/30 whitespace-nowrap">
+                Real Leak
+              </span>
             </div>
 
-            <div onclick="executeInvestigation('DEEP MIND TECHNOLOGIES LIMITED', 'GB')" class="cursor-pointer px-3 py-2 hover:bg-[#F5F2EB] flex items-center justify-between text-[13px]">
-              <div class="flex items-center gap-2">
-                <span class="w-2 h-2 rounded-full bg-sage"></span>
-                <span class="font-medium text-ink">DEEP MIND TECHNOLOGIES LIMITED</span>
-                <span class="text-ink-muted text-[11px]">UK · Companies House #07386347 (Google Global Holdings)</span>
+            <div onclick="executeInvestigation('DEEP MIND TECHNOLOGIES LIMITED', 'GB')" class="cursor-pointer px-3.5 py-2.5 hover:bg-[#F5F2EB] dark:hover:bg-[#282622] rounded-lg transition-colors flex items-center justify-between gap-3">
+              <div class="flex items-center gap-3 min-w-0 flex-1">
+                <span class="w-2.5 h-2.5 rounded-full bg-sage shrink-0"></span>
+                <div class="flex flex-col min-w-0">
+                  <span class="font-medium text-ink text-[13px] leading-tight truncate">DEEP MIND TECHNOLOGIES LIMITED</span>
+                  <span class="text-ink-muted text-[11px] leading-tight truncate mt-0.5">UK · Official Companies House #07386347 (Google Global Holdings)</span>
+                </div>
               </div>
-              <span class="text-[10px] px-1.5 py-0.5 rounded bg-sage-bg text-sage font-medium">Real Registry</span>
+              <span class="shrink-0 text-[10px] px-2 py-0.5 rounded-full bg-sage-bg text-sage font-medium border border-sage/30 whitespace-nowrap">
+                Real Registry
+              </span>
             </div>
 
-            <div onclick="executeInvestigation('Brockville Corporation Ltd', 'VG')" class="cursor-pointer px-3 py-2 hover:bg-[#F5F2EB] flex items-center justify-between text-[13px]">
-              <div class="flex items-center gap-2">
-                <span class="w-2 h-2 rounded-full bg-ochre"></span>
-                <span class="font-medium text-ink">Brockville Corporation Ltd</span>
-                <span class="text-ink-muted text-[11px]">BVI/Malta · Synthetic Circular Loop & Nominee Test Case</span>
+            <div onclick="executeInvestigation('Brockville Corporation Ltd', 'VG')" class="cursor-pointer px-3.5 py-2.5 hover:bg-[#F5F2EB] dark:hover:bg-[#282622] rounded-lg transition-colors flex items-center justify-between gap-3">
+              <div class="flex items-center gap-3 min-w-0 flex-1">
+                <span class="w-2.5 h-2.5 rounded-full bg-ochre shrink-0"></span>
+                <div class="flex flex-col min-w-0">
+                  <span class="font-medium text-ink text-[13px] leading-tight truncate">Brockville Corporation Ltd</span>
+                  <span class="text-ink-muted text-[11px] leading-tight truncate mt-0.5">BVI/Malta · Synthetic Circular Loop & Nominee Test Case</span>
+                </div>
               </div>
-              <span class="text-[10px] px-1.5 py-0.5 rounded bg-ochre-bg text-ochre font-medium">Mock Benchmark</span>
+              <span class="shrink-0 text-[10px] px-2 py-0.5 rounded-full bg-ochre-bg text-ochre font-medium border border-ochre/30 whitespace-nowrap">
+                Mock Benchmark
+              </span>
             </div>
 
-            <div onclick="executeInvestigation('MOSSFON SUBSCRIBERS LTD.', 'PA')" class="cursor-pointer px-3 py-2 hover:bg-[#F5F2EB] flex items-center justify-between text-[13px]">
-              <div class="flex items-center gap-2">
-                <span class="w-2 h-2 rounded-full bg-brick"></span>
-                <span class="font-medium text-ink">MOSSFON SUBSCRIBERS LTD.</span>
-                <span class="text-ink-muted text-[11px]">Panama · Real Mass Nominee Factory (14,000+ shells)</span>
+            <div onclick="executeInvestigation('MOSSFON SUBSCRIBERS LTD.', 'PA')" class="cursor-pointer px-3.5 py-2.5 hover:bg-[#F5F2EB] dark:hover:bg-[#282622] rounded-lg transition-colors flex items-center justify-between gap-3">
+              <div class="flex items-center gap-3 min-w-0 flex-1">
+                <span class="w-2.5 h-2.5 rounded-full bg-brick shrink-0"></span>
+                <div class="flex flex-col min-w-0">
+                  <span class="font-medium text-ink text-[13px] leading-tight truncate">MOSSFON SUBSCRIBERS LTD.</span>
+                  <span class="text-ink-muted text-[11px] leading-tight truncate mt-0.5">Panama · Real Mass Nominee Factory (14,000+ shells)</span>
+                </div>
               </div>
-              <span class="text-[10px] px-1.5 py-0.5 rounded bg-brick-bg text-brick font-medium">Real Leak</span>
+              <span class="shrink-0 text-[10px] px-2 py-0.5 rounded-full bg-brick-bg text-brick font-medium border border-brick/30 whitespace-nowrap">
+                Real Leak
+              </span>
             </div>
           </div>
         </div>
@@ -883,6 +902,8 @@
     // Execute Live API Investigation
     async function executeInvestigation(entityName, jurisdiction) {
       searchSpinner.classList.remove('hidden');
+      const enterBadge = document.getElementById('searchEnterBadge');
+      if (enterBadge) enterBadge.classList.add('hidden');
       try {
         const payload = {
           entity_name: entityName,
@@ -937,6 +958,7 @@
         alert('Investigation error: ' + err.message);
       } finally {
         searchSpinner.classList.add('hidden');
+        if (enterBadge) enterBadge.classList.remove('hidden');
       }
     }
 
