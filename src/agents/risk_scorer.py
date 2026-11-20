@@ -4,6 +4,19 @@ from typing import List, Tuple, Set, Optional
 from src.core.models import RiskFlag, InvestigationGraph, EntityType
 from src.config import settings
 
+# Lazy import to avoid circular dependency — screener is loaded on first evaluate_graph call
+_screener = None
+
+def _get_screener():
+    global _screener
+    if _screener is None:
+        try:
+            from src.agents.sanctions_screener import SanctionsScreener
+            _screener = SanctionsScreener()
+        except Exception:
+            _screener = None
+    return _screener
+
 # Comprehensive PO Box pattern matching English and international variants (French BP, etc.)
 PO_BOX_REGEX = re.compile(
     r"\b(p\.?\s*o\.?\s*box|pobox|post\s*office\s*box|b\.?\s*p\.?\b|boite\s*postale)\b",
@@ -148,11 +161,22 @@ class RiskScoringAgent:
                 flags.add(RiskFlag.MASS_REGISTERED_ADDRESS)
                 break
 
-        # 5. Sanctions match check
+        # 5. Sanctions match check — metadata flag (from mock/live data) OR live screener lookup
+        screener = _get_screener()
         for node in inv_graph.nodes:
             if node.metadata.get("sanctions_match") or node.metadata.get("is_sanctioned"):
                 flags.add(RiskFlag.SANCTIONS_MATCH)
                 break
+            if screener and node.name:
+                try:
+                    matched, _source = screener.is_sanctioned(node.name)
+                    if matched:
+                        node.metadata["sanctions_match"] = True
+                        node.metadata["sanctions_source"] = _source
+                        flags.add(RiskFlag.SANCTIONS_MATCH)
+                        break
+                except Exception:
+                    pass
 
         # FIX: Confirmed sanctions match is immediately maximum risk (1.0).
         # Otherwise, composite score is the sum of per-flag weights capped at 1.0.

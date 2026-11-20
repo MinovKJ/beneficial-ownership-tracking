@@ -40,11 +40,23 @@ st.sidebar.title("KYB Infrastructure")
 st.sidebar.markdown(f"**GCP Project**: `{settings.gcp_project_id or 'Local'}`")
 st.sidebar.markdown(f"**Gemini Model**: `{settings.gemini_model}`")
 st.sidebar.markdown(f"**Embedding**: `{settings.embedding_model}`")
-st.sidebar.markdown(f"**Live Gemini Key**: `{'Active' if settings.google_api_key else 'Offline Fallback'}`")
+st.sidebar.markdown(f"**Gemini API**: `{'🟢 Active' if settings.google_api_key else '🔴 Offline Fallback'}`")
+st.sidebar.markdown(f"**Companies House**: `{'🟢 Live' if settings.companies_house_api_key else '🟡 Demo Mode'}`")
+st.sidebar.markdown(f"**OpenSanctions**: `{'🟢 Live' if settings.opensanctions_api_key else '🟡 Local Dataset'}`")
+st.sidebar.markdown("---")
+st.sidebar.info("**Data Sources**: UK Companies House (live when key set), plus canonical demo registries for BVI / Cyprus / Malta.")
 
 # Header
 st.title("Autonomous Beneficial Ownership & KYB Intelligence")
 st.caption("Multi-Agent Graph Traversal, Topological Risk Scoring, and Gemini Compliance Synthesis")
+
+# Demo mode banner
+if not settings.companies_house_api_key:
+    st.info(
+        "🔬 **Demo Mode**: BVI, Cyprus, and Malta entities use canonical test registry data. "
+        "Set `COMPANIES_HOUSE_API_KEY` in `.env` to enable live UK Companies House queries.",
+        icon="ℹ️",
+    )
 
 # Inputs
 col1, col2, col3 = st.columns([3, 1, 1])
@@ -145,6 +157,7 @@ if st.button("Run KYB Investigation", type="primary"):
                 })
             st.dataframe(pd.DataFrame(edge_list), use_container_width=True)
 
-            with st.expander("View Immutable Audit Trail"):
+            with st.expander("View Tamper-Evident Audit Trail"):
                 audit_entries = storage.get_audit_trail(response.audit_log_id)
+                st.caption("SQLite audit log with composite-key deduplication. All agent actions recorded in insertion order.")
                 st.json([e.model_dump() for e in audit_entries])
