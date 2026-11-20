@@ -1,4 +1,5 @@
 import pytest
+from unittest.mock import MagicMock, patch
 from src.agents.report_generator import ReportGeneratorAgent, ComplianceSummary
 from src.core.models import (
     ComplianceRecommendation,
@@ -96,3 +97,141 @@ def test_rule_based_report_sanctions_match_rejects():
     report = agent._generate_rule_based(response)
     assert report.recommendation == ComplianceRecommendation.REJECT
 
+
+# ---------------------------------------------------------------------------
+# NEW: Gemini model configuration correctness tests
+# ---------------------------------------------------------------------------
+
+def test_gemini_model_config_is_correct():
+    """
+    Verifies that the configured Gemini model ID is the correct production value.
+    'gemini-3.8-flash' (old incorrect string) must NOT appear anywhere.
+    """
+    from src.config import settings
+    assert settings.gemini_model == "gemini-2.5-flash-preview-05-20", (
+        f"Incorrect model ID in settings: '{settings.gemini_model}'. "
+        "Expected 'gemini-2.5-flash-preview-05-20'."
+    )
+    assert "3.8" not in settings.gemini_model, (
+        "Model ID still references the invalid 'gemini-3.8-flash' string."
+    )
+
+
+def test_report_generator_fallback_model_id_is_correct():
+    """
+    Verifies that the fallback model string hardcoded in report_generator.py
+    is the correct production value, not the old incorrect 'gemini-3.8-flash'.
+    """
+    import inspect
+    from src.agents import report_generator as rg_module
+    source = inspect.getsource(rg_module)
+    assert "gemini-3.8-flash" not in source, (
+        "Stale fallback model ID 'gemini-3.8-flash' found in report_generator.py source. "
+        "Replace with 'gemini-2.5-flash-preview-05-20'."
+    )
+
+
+def test_report_generator_gemini_path_calls_correct_model():
+    """
+    Verifies that the _generate_with_gemini() path passes the correct model ID
+    ('gemini-2.5-flash-preview-05-20') to the Gemini client's generate_content call.
+    Uses a mock to intercept the actual API call without making a network request.
+    """
+    from src.config import settings
+
+    agent = ReportGeneratorAgent()
+
+    # Build a minimal investigation response
+    seed = Entity(id="comp_x", name="Test Corp", entity_type=EntityType.COMPANY, jurisdiction="VG")
+    graph = InvestigationGraph(
+        investigation_id="inv_gemini_model_test",
+        seed_entity_id="comp_x",
+        nodes=[seed],
+        edges=[],
+    )
+    response = VerificationResponse(
+        investigation_id="inv_gemini_model_test",
+        seed_entity=seed,
+        ownership_graph=graph,
+        risk_score=0.4,
+        risk_flags=[],
+        ultimate_beneficial_owners=[],
+        evidence_grade=EvidenceGrade.EVIDENCE,
+        audit_log_id="audit_gemini_model_test",
+    )
+
+    captured_model = []
+
+    def fake_generate_content(model, contents, config):
+        captured_model.append(model)
+        # Return a mock result that looks like a valid ComplianceSummary JSON
+        mock_result = MagicMock()
+        mock_result.text = (
+            '{"executive_summary": "Test summary.", '
+            '"ownership_structure_analysis": "Single node.", '
+            '"key_risk_drivers": [], '
+            '"recommendation": "STANDARD_REVIEW", '
+            '"evidence_quality": "FULLY_GROUNDED"}'
+        )
+        return mock_result
+
+    mock_client = MagicMock()
+    mock_client.models.generate_content.side_effect = fake_generate_content
+    agent._gemini_client = mock_client
+
+    # Patch the retry wrapper to call our fake directly (bypass tenacity for speed)
+    with patch("src.agents.report_generator._call_gemini_api_with_retry",
+               side_effect=lambda client, model, contents, config: fake_generate_content(model, contents, config)):
+        try:
+            agent._generate_with_gemini(response)
+        except Exception:
+            pass  # We only care about the model name captured
+
+    assert len(captured_model) >= 1, "generate_content was never called"
+    assert captured_model[0] == settings.gemini_model, (
+        f"Wrong model passed to Gemini API: '{captured_model[0]}'. "
+        f"Expected: '{settings.gemini_model}'"
+    )
+    assert captured_model[0] == "gemini-2.5-flash-preview-05-20", (
+        f"Model ID mismatch: got '{captured_model[0]}'"
+    )
+
+
+def test_enforce_recommendation_consistency_overrides_hallucination():
+    """
+    Verifies the guardrail: if Gemini returns APPROVE on a sanctions-matched entity,
+    _enforce_recommendation_consistency must override it to REJECT.
+    """
+    agent = ReportGeneratorAgent()
+
+    seed = Entity(id="comp_s", name="Sanctioned Corp", entity_type=EntityType.COMPANY, jurisdiction="IR")
+    graph = InvestigationGraph(
+        investigation_id="inv_guardrail_test",
+        seed_entity_id="comp_s",
+        nodes=[seed],
+        edges=[],
+    )
+    response = VerificationResponse(
+        investigation_id="inv_guardrail_test",
+        seed_entity=seed,
+        ownership_graph=graph,
+        risk_score=0.95,
+        risk_flags=[RiskFlag.SANCTIONS_MATCH],
+        ultimate_beneficial_owners=[],
+        evidence_grade=EvidenceGrade.EVIDENCE,
+        audit_log_id="audit_guardrail_test",
+    )
+
+    # Simulate Gemini hallucinating APPROVE despite a sanctions match
+    hallucinated_summary = ComplianceSummary(
+        executive_summary="Entity appears clean.",
+        ownership_structure_analysis="Single-layer structure.",
+        key_risk_drivers=[],
+        recommendation=ComplianceRecommendation.APPROVE,  # WRONG — should be REJECT
+        evidence_quality="FULLY_GROUNDED",
+    )
+
+    corrected = agent._enforce_recommendation_consistency(hallucinated_summary, response)
+    assert corrected.recommendation == ComplianceRecommendation.REJECT, (
+        "Guardrail must override APPROVE → REJECT when sanctions_match flag is present"
+    )
