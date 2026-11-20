@@ -27,9 +27,9 @@
             ink: '#1F1D1A',
             'ink-secondary': '#5E5A52',
             'ink-muted': '#8C877C',
-            clay: '#C96442',
-            'clay-hover': '#B75737',
-            'clay-light': '#F8ECE7',
+            clay: '#D7263D',
+            'clay-hover': '#BF1E33',
+            'clay-light': '#FCE9EB',
             sage: '#4E7D5B',
             'sage-bg': '#EFF5F1',
             ochre: '#B9822B',
@@ -132,7 +132,7 @@
 
     /* Dark mode SVG node cards */
     .dark rect[fill="#FFFDF9"] { fill: #1F1D1A !important; }
-    .dark rect[fill="#FFFDF9"]:not([stroke="#C96442"]):not([stroke="#B23A32"]) { stroke: #3A362F !important; }
+    .dark rect[fill="#FFFDF9"]:not([stroke="#D7263D"]):not([stroke="#B23A32"]) { stroke: #3A362F !important; }
     .dark text[fill="#1F1D1A"] { fill: #EDEAE2 !important; }
     .dark text[fill="#5E5A52"] { fill: #B5AFA4 !important; }
     .dark circle[fill="#FFFDF9"] { fill: #1F1D1A !important; }
@@ -182,9 +182,9 @@
     <!-- ZONE A: SLIM LEFT RAIL (72px, expands on hover) -->
     <aside class="w-[72px] hover:w-[210px] transition-all duration-300 ease-out h-full bg-[#EFECE5] border-r border-paper-border flex flex-col justify-between py-5 px-3 z-30 shrink-0 group overflow-hidden shadow-[1px_0_4px_rgba(0,0,0,0.02)]">
       <div class="flex flex-col gap-6">
-        <!-- Brand Icon / Monogram (Crimson #D7263D) -->
+        <!-- Brand Icon / Monogram (Crimson #D7263D background with Dark Blue #02182B font) -->
         <div class="flex items-center gap-3 px-2 h-9">
-          <div class="w-9 h-9 rounded-lg text-white flex items-center justify-center font-serif font-bold text-lg shadow-sm shrink-0" style="background-color: #D7263D;">
+          <div class="w-9 h-9 rounded-lg flex items-center justify-center font-serif font-extrabold text-lg shadow-sm shrink-0" style="background-color: #D7263D; color: #02182B;">
             Æ
           </div>
           <div class="opacity-0 group-hover:opacity-100 transition-opacity duration-200 whitespace-nowrap overflow-hidden">
@@ -1288,12 +1288,12 @@
           `;
         } else {
           // Company Card (rounded rectangle)
-          const stroke = isSeed ? '#C96442' : (isSanctioned ? '#B23A32' : '#CFC9BC');
+          const stroke = isSeed ? '#D7263D' : (isSanctioned ? '#B23A32' : '#CFC9BC');
           const initials = node.name.split(' ').map(n => n[0]).slice(0, 2).join('');
 
           g.innerHTML = `
             <rect x="-65" y="-26" width="130" height="52" rx="9" fill="#FFFDF9" stroke="${stroke}" stroke-width="${isSeed ? '2.2' : '1.5'}" filter="drop-shadow(0 2px 4px rgba(45,35,20,0.08))" />
-            <circle cx="-42" cy="0" r="12" fill="${isSeed ? '#F8ECE7' : '#F2EFE8'}" />
+            <circle cx="-42" cy="0" r="12" fill="${isSeed ? '#FCE9EB' : '#F2EFE8'}" />
             <text x="-42" y="4" font-family="Instrument Sans" font-size="9" font-weight="bold" fill="${stroke}" text-anchor="middle">${initials}</text>
             <text x="-22" y="-3" font-family="Instrument Sans" font-size="11" font-weight="600" fill="#1F1D1A">${node.name.slice(0, 15)}</text>
             <text x="-22" y="11" font-family="Instrument Sans" font-size="9" fill="#8C877C">${node.jurisdiction || 'Corp'} · ${isSeed ? 'Subject' : 'Entity'}</text>

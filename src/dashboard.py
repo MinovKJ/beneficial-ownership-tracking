@@ -56,12 +56,12 @@ st.sidebar.info("**Data Pipeline**: Live UK Companies House, OpenCorporates & GL
 # Cross-Dashboard Switcher Banner
 st.markdown(
     """
-    <div style="background-color:#FFFDF9; border:1px solid #C96442; border-left:5px solid #C96442; padding:12px 18px; border-radius:8px; margin-bottom:16px; display:flex; justify-content:space-between; align-items:center;">
+    <div style="background-color:#FFFDF9; border:1px solid #D7263D; border-left:5px solid #D7263D; padding:12px 18px; border-radius:8px; margin-bottom:16px; display:flex; justify-content:space-between; align-items:center;">
         <div>
             <span style="font-weight:700; color:#1F1D1A; font-size:14px;">✨ Aegis Editorial Intelligence UI Available (Port 8000)</span>
             <p style="margin:2px 0 0 0; color:#5E5A52; font-size:12px;">Google Stitch-designed executive dashboard running concurrently with interactive graph & dark mode.</p>
         </div>
-        <a href="http://localhost:8000" target="_blank" style="background-color:#C96442; color:#ffffff; padding:7px 16px; border-radius:6px; font-weight:600; font-size:13px; text-decoration:none; display:inline-flex; align-items:center; gap:6px;">
+        <a href="http://localhost:8000" target="_blank" style="background-color:#D7263D; color:#ffffff; padding:7px 16px; border-radius:6px; font-weight:600; font-size:13px; text-decoration:none; display:inline-flex; align-items:center; gap:6px;">
             Open Editorial UI (8000) ↗
         </a>
     </div>
