@@ -21,6 +21,25 @@ services:
       retries: 3
       start_period: 5s
 
+  beneficial-ownership-dashboard:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: ["sh", "-c", "exec streamlit run src/dashboard.py --server.port 8501 --server.address 0.0.0.0"]
+    ports:
+      - "8501:8501"
+    environment:
+      - API_HOST=beneficial-ownership-api
+      - API_PORT=8000
+      - DATABASE_PATH=/app/data/investigations.db
+    volumes:
+      - data-volume:/app/data
+    depends_on:
+      beneficial-ownership-api:
+        condition: service_healthy
+    restart: unless-stopped
+
 volumes:
   data-volume:
+
 
