@@ -98,6 +98,9 @@ app = FastAPI(
     title="Beneficial Ownership Intelligence API",
     description="Automated KYB infrastructure with multi-agent beneficial ownership traversal and citation grounding.",
     version="0.1.0",
+    docs_url=None,
+    redoc_url=None,
+    openapi_url=None,
     lifespan=lifespan,
 )
 
