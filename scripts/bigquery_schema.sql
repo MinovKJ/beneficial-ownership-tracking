@@ -4,10 +4,10 @@
 -- Dataset: kyb_intelligence
 -- =============================================================================
 
--- Step 1: Create the BigQuery Dataset in us-central1 (or matching your GCP region)
+-- Step 1: Create the BigQuery Dataset in US multi-region
 CREATE SCHEMA IF NOT EXISTS `kyb-intelligence-buildathon.kyb_intelligence`
 OPTIONS (
-  location = 'us-central1',
+  location = 'US',
   description = 'Autonomous Beneficial Ownership, UBO Graph Analytics, and Cryptographic Compliance Lake'
 );
 
