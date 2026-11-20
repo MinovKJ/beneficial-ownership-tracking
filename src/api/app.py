@@ -8,8 +8,10 @@ from contextlib import asynccontextmanager
 from threading import Lock
 from typing import Dict, Any, List, Optional
 
+from pathlib import Path
 from fastapi import FastAPI, HTTPException, Security, Depends, Request, Response, status
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
 from fastapi.security.api_key import APIKeyHeader
 
 from src.agents.guardrails import GuardrailMonitor
@@ -222,6 +224,19 @@ def __getattr__(name: str):
     if name == "report_agent":
         return get_report_agent()
     raise AttributeError(f"module '{__name__}' has no attribute '{name}'")
+
+
+_STATIC_DIR = Path(__file__).parent / "static"
+
+
+@app.get("/", include_in_schema=False)
+@app.get("/app", include_in_schema=False)
+def serve_dashboard():
+    """Serves the bespoke Aegis KYB Intelligence editorial dashboard."""
+    index_file = _STATIC_DIR / "index.html"
+    if index_file.exists():
+        return FileResponse(index_file)
+    return Response(content="Aegis KYB Intelligence API is live.", media_type="text/plain")
 
 
 @app.get("/v1/health", tags=["System"])
