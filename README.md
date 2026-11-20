@@ -215,7 +215,7 @@ curl -X POST http://localhost:8000/v1/verify-entity \
 | Dashboard | Streamlit |
 | Graph engine | NetworkX MultiDiGraph |
 | Deployment | Docker + Cloud Run (`us-central1`) |
-| GCP project | `gglbuildathon1` (project `378700715529`) |
+| GCP project | `kyb-intelligence-buildathon` |
 
 ---
 

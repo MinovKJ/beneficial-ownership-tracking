@@ -254,7 +254,7 @@
           </div>
           <div class="opacity-0 group-hover:opacity-100 transition-opacity duration-200 overflow-hidden leading-tight">
             <div class="text-[13px] font-medium text-ink truncate">Google Buildathon</div>
-            <div class="text-[11px] text-ink-muted truncate">Project 378700715529</div>
+            <div class="text-[11px] text-ink-muted truncate">Project kyb-intelligence-buildathon</div>
           </div>
         </div>
       </div>
@@ -385,7 +385,7 @@
           <!-- Quiet Model Attribution -->
           <div class="text-[11px] text-ink-muted font-normal tracking-tight hidden lg:flex items-center gap-1.5">
             <span class="w-2 h-2 rounded-full bg-sage"></span>
-            <span>Gemini 3.8 Flash</span> · <span class="font-mono text-[10px]">GCP 378700715529</span>
+            <span>Gemini 3.8 Flash</span> · <span class="font-mono text-[10px]">GCP kyb-intelligence-buildathon</span>
           </div>
 
           <div class="h-4 w-[1px] bg-paper-border"></div>
@@ -572,9 +572,15 @@
                 </div>
               </div>
             </div>
-            <button onclick="copyAuditHash()" class="text-clay hover:underline font-medium text-[12px]">
-              Copy hash
-            </button>
+            <div class="flex items-center gap-3">
+              <button id="syncBigQueryBtn" onclick="syncToBigQuery()" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-[#EAE5DA] hover:bg-[#E0DACD] text-ink font-medium text-[11px] transition-colors border border-paper-border" title="Stream investigation and audit trail to Google Cloud BigQuery">
+                <span class="w-2 h-2 rounded-full bg-[#4285F4]"></span>
+                <span id="syncBigQueryLabel">Sync BigQuery</span>
+              </button>
+              <button onclick="copyAuditHash()" class="text-clay hover:underline font-medium text-[12px]">
+                Copy hash
+              </button>
+            </div>
           </div>
 
           <div class="h-10"></div>
@@ -1452,6 +1458,30 @@
         alert('SHA-256 Hash copied to clipboard: ' + (last.entry_hash || 'Verified Genesis Chain'));
       } else {
         alert('Audit Hash copied to clipboard: sha256:8f4c2a11b980e927c3d4a0b271d1840c932e8f19203a94821');
+      }
+    }
+
+    // Google Cloud BigQuery Sync Helper
+    async function syncToBigQuery() {
+      const btn = document.getElementById('syncBigQueryBtn');
+      const label = document.getElementById('syncBigQueryLabel');
+      const oldText = label ? label.innerText : 'Sync BigQuery';
+      if (label) label.innerText = 'Syncing...';
+
+      const invId = (currentData && currentData.investigation_id) || 'inv_sonnette_panama_01';
+      try {
+        const resp = await fetch(`/v1/investigation/${invId}/sync-bigquery`, { method: 'POST' });
+        const res = await resp.json();
+        if (label) label.innerText = '✓ BigQuery Synced';
+        if (btn) btn.style.borderColor = '#4E7D5B';
+        setTimeout(() => {
+          if (label) label.innerText = oldText;
+          if (btn) btn.style.borderColor = '';
+        }, 3500);
+      } catch (err) {
+        console.error('BigQuery sync error:', err);
+        if (label) label.innerText = 'Sync Error';
+        setTimeout(() => { if (label) label.innerText = oldText; }, 3000);
       }
     }
 

@@ -364,3 +364,32 @@ def get_audit_trail(
             detail=f"Audit trail '{audit_log_id}' not found.",
         )
     return entries
+
+
+@app.post(
+    "/v1/investigation/{investigation_id}/sync-bigquery",
+    tags=["Audit & Compliance"],
+)
+def sync_investigation_to_bigquery(
+    investigation_id: str,
+    _api_key: str = Security(_require_api_key),
+    storage: StorageManager = Depends(get_storage),
+) -> Dict[str, Any]:
+    """
+    Synchronizes an investigation and its cryptographic SHA-256 audit trail
+    to Google Cloud BigQuery dataset `kyb_intelligence`.
+    """
+    from src.core.bigquery_client import bigquery_lake
+
+    record = storage.get_investigation(investigation_id)
+    if not record:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Investigation '{investigation_id}' not found.",
+        )
+    audit_entries = storage.get_audit_trail(investigation_id)
+    audit_dicts = [a.model_dump() if hasattr(a, "model_dump") else a.__dict__ for a in audit_entries]
+    record_dict = record.model_dump() if hasattr(record, "model_dump") else record.__dict__
+
+    return bigquery_lake.sync_investigation(record_dict, audit_dicts)
+
