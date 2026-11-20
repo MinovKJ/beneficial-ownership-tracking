@@ -59,6 +59,7 @@ _GLOBAL_LIVE_ENTITY_CACHE = BoundedDict(maxsize=2000)
 MOCK_REGISTRY_DATA: Dict[str, Any] = {
     # ------------------------------------------------------------------
     # 1. Typology Test Suite (Circular Ownership & Nominee Factory)
+    # [EXPLICITLY LABELED: SYNTHETIC MOCK BENCHMARK FOR ALGORITHM VALIDATION]
     # ------------------------------------------------------------------
     "comp_brockville_bvi": {
         "name": "Brockville Corporation Ltd",
@@ -67,13 +68,20 @@ MOCK_REGISTRY_DATA: Dict[str, Any] = {
         "registration_number": "BVI-1049281",
         "address": "PO Box 146, Road Town, Tortola, British Virgin Islands",
         "aliases": ["Brockville Corp BVI", "Brockville Holdings"],
-        "metadata": {"dataset": "typology_benchmark", "risk_profile": "high_layering"},
+        "metadata": {
+            "dataset": "typology_benchmark",
+            "is_synthetic_mock": True,
+            "data_provenance": "SYNTHETIC_MOCK_BENCHMARK",
+            "provenance_label": "🟡 Synthetic Benchmark (Mock)",
+            "risk_profile": "high_layering",
+            "benchmark_purpose": "Validates circular loop detection (Brockville -> Apex -> Brockville)",
+        },
         "links": [
             {
                 "controller_id": "comp_nominee_services_ltd",
                 "relationship": RelationshipType.NOMINEE,
                 "percentage": 0.0,
-                "source": "BVI FSC Corporate Registry (Simulated Typology Benchmark)",
+                "source": "BVI FSC Registry [Synthetic Typology Benchmark]",
                 "url": "https://bvifsc.vg/",
                 "field": "register_of_directors",
                 "document_reference": "DIR-2021-08-01",
@@ -82,7 +90,7 @@ MOCK_REGISTRY_DATA: Dict[str, Any] = {
                 "controller_id": "person_johan_smyth",
                 "relationship": RelationshipType.BENEFICIAL_OWNER,
                 "percentage": 100.0,
-                "source": "FATF Typology Benchmark (Simulated Ownership Disclosure)",
+                "source": "FATF Typology Benchmark [Synthetic UBO Disclosure]",
                 "url": "https://www.fatf-gafi.org/en/publications/Methodsandtechniques/Guidance-beneficial-ownership-legal-persons.html",
                 "field": "beneficial_owner_disclosure",
                 "document_reference": "REG-BO-99214",
@@ -91,7 +99,7 @@ MOCK_REGISTRY_DATA: Dict[str, Any] = {
                 "controller_id": "comp_apex_holdings_mt",
                 "relationship": RelationshipType.SHAREHOLDER,
                 "percentage": 49.0,
-                "source": "BVI FSC Corporate Registry (Simulated Typology Benchmark)",
+                "source": "BVI FSC Registry [Synthetic Typology Benchmark]",
                 "url": "https://bvifsc.vg/",
                 "field": "register_of_members",
                 "document_reference": "SHR-2023-01-15",
@@ -104,7 +112,14 @@ MOCK_REGISTRY_DATA: Dict[str, Any] = {
         "jurisdiction": "CY",
         "registration_number": "HE-49201",
         "address": "12 Esperidon Street, Nicosia, Cyprus",
-        "metadata": {"corporate_director_count": 842, "dataset": "typology_benchmark"},
+        "metadata": {
+            "corporate_director_count": 842,
+            "dataset": "typology_benchmark",
+            "is_synthetic_mock": True,
+            "data_provenance": "SYNTHETIC_MOCK_BENCHMARK",
+            "provenance_label": "🟡 Synthetic Benchmark (Mock)",
+            "benchmark_purpose": "Validates nominee factory threshold (>500 directorships)",
+        },
         "links": [],
     },
     "person_johan_smyth": {
@@ -112,7 +127,12 @@ MOCK_REGISTRY_DATA: Dict[str, Any] = {
         "entity_type": EntityType.INDIVIDUAL,
         "jurisdiction": "GB",
         "aliases": ["John A. Smith", "J. A. Smyth", "Johann Smyth"],
-        "metadata": {"dataset": "typology_benchmark"},
+        "metadata": {
+            "dataset": "typology_benchmark",
+            "is_synthetic_mock": True,
+            "data_provenance": "SYNTHETIC_MOCK_BENCHMARK",
+            "provenance_label": "🟡 Synthetic Benchmark (Mock)",
+        },
         "links": [],
     },
     "comp_apex_holdings_mt": {
@@ -121,13 +141,19 @@ MOCK_REGISTRY_DATA: Dict[str, Any] = {
         "jurisdiction": "MT",
         "registration_number": "C-89211",
         "address": "Palazzo Marina, Valletta, Malta",
-        "metadata": {"dataset": "typology_benchmark"},
+        "metadata": {
+            "dataset": "typology_benchmark",
+            "is_synthetic_mock": True,
+            "data_provenance": "SYNTHETIC_MOCK_BENCHMARK",
+            "provenance_label": "🟡 Synthetic Benchmark (Mock)",
+            "benchmark_purpose": "Validates circular ownership loop with Brockville",
+        },
         "links": [
             {
                 "controller_id": "person_johan_smyth",
                 "relationship": RelationshipType.SHAREHOLDER,
                 "percentage": 49.0,
-                "source": "Malta Business Registry (Simulated Typology Benchmark)",
+                "source": "Malta Business Registry [Synthetic Typology Benchmark]",
                 "url": "https://registry.mbr.mt/",
                 "field": "shareholder_register",
                 "document_reference": "SHR-2022-04-12",
@@ -136,7 +162,7 @@ MOCK_REGISTRY_DATA: Dict[str, Any] = {
                 "controller_id": "comp_brockville_bvi",
                 "relationship": RelationshipType.SHAREHOLDER,
                 "percentage": 51.0,
-                "source": "Malta Business Registry (Simulated Typology Benchmark)",
+                "source": "Malta Business Registry [Synthetic Typology Benchmark]",
                 "url": "https://registry.mbr.mt/",
                 "field": "shareholding_breakdown",
                 "document_reference": "SHR-2022-04-12",

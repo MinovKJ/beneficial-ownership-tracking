@@ -66,12 +66,12 @@ st.info(
 preset = st.selectbox(
     "Target Investigation Benchmark",
     [
-        "Sonnette Overseas Inc. (BVI — Real ICIJ Panama Papers Leak: Sergei Roldugin & Bank Rossiya)",
-        "MOSSFON SUBSCRIBERS LTD. (PA — Real Panama Papers: Massive Nominee Directorship Factory)",
-        "SANDALWOOD CONTINENTAL LTD. (BVI — Real ICIJ Panama Papers: Cross-Border Shell Layer)",
-        "DEEP MIND TECHNOLOGIES LIMITED (GB — Real UK Companies House 07386347: Clean Enterprise)",
-        "Brockville Corporation Ltd (BVI — Typology Benchmark: Circular Loops & Nominees)",
-        "Custom Entity Query",
+        "🟢 [REAL DATA: ICIJ PANAMA PAPERS] Sonnette Overseas Inc. (BVI — Sergei Roldugin & Bank Rossiya)",
+        "🟢 [REAL DATA: ICIJ PANAMA PAPERS] MOSSFON SUBSCRIBERS LTD. (PA — 14,000+ Shells Nominee Factory)",
+        "🟢 [REAL DATA: ICIJ PANAMA PAPERS] SANDALWOOD CONTINENTAL LTD. (BVI — Cross-Border Shell Layer)",
+        "🟢 [REAL DATA: UK COMPANIES HOUSE] DEEP MIND TECHNOLOGIES LIMITED (GB — Registry #07386347 Clean Enterprise)",
+        "🟡 [MOCK DATA / SYNTHETIC BENCHMARK] Brockville Corporation Ltd (BVI — Circular Loop & Nominee Test Case)",
+        "🔍 [LIVE SEARCH] Custom Entity Query",
     ],
     index=0,
 )
@@ -129,6 +129,42 @@ if st.button("Run KYB Investigation", type="primary"):
 
         st.success(f"Investigation Complete: `{response.investigation_id}`")
 
+        # Provenance & Credibility Tagging (Truth-Check Aligned)
+        is_synthetic = any(
+            n.metadata.get("is_synthetic_mock") or n.metadata.get("dataset") == "typology_benchmark" or "brockville" in n.name.lower() or "apex holdings" in n.name.lower()
+            for n in response.ownership_graph.nodes
+        )
+        is_icij = any(
+            n.metadata.get("dataset") in ("icij_panama_papers", "icij_offshore_leaks") or n.metadata.get("source_leak") or "icij" in (n.id or "").lower() or "roldugin" in n.name.lower()
+            for n in response.ownership_graph.nodes
+        )
+        is_ch = any(
+            "07386347" in (n.registration_number or "") or "uk_companies_house" in str(n.metadata.get("dataset", ""))
+            for n in response.ownership_graph.nodes
+        )
+
+        if is_synthetic:
+            st.warning(
+                "🟡 **DATA PROVENANCE: SYNTHETIC / MOCK BENCHMARK**  \n"
+                "This target uses an engineered **Synthetic Typology Benchmark** (Mock Data). "
+                "It was designed specifically to mathematically test multi-hop **circular ownership loop detection** "
+                "(Brockville ↔ Apex Malta) and **nominee directorship factory detection** under controlled FATF guidelines. "
+                "It is NOT a real commercial entity."
+            )
+        elif is_icij:
+            st.success(
+                "🟢 **DATA PROVENANCE: VERIFIED REAL INVESTIGATIVE DATA**  \n"
+                "Sourced from the official **ICIJ Offshore Leaks Database** (Panama Papers, 2016). "
+                "Every entity, officer appointment, and intermediary node represents real historical public interest records."
+            )
+        elif is_ch:
+            st.success(
+                "🟢 **DATA PROVENANCE: VERIFIED OFFICIAL GOVERNMENT REGISTRY**  \n"
+                "Sourced directly from official public filings at **UK Companies House** (Company #07386347)."
+            )
+        else:
+            st.info("ℹ️ **DATA PROVENANCE: LIVE REGISTRY LOOKUP / MULTI-SOURCE GRAPH**")
+
         # Top Metric Row
         m1, m2, m3, m4 = st.columns(4)
         m1.metric("Risk Score", f"{response.risk_score:.2f} / 1.00")
@@ -158,11 +194,13 @@ if st.button("Run KYB Investigation", type="primary"):
             if response.ultimate_beneficial_owners:
                 ubo_data = []
                 for u in response.ultimate_beneficial_owners:
+                    prov = "🟡 Mock Benchmark" if u.metadata.get("is_synthetic_mock") or u.metadata.get("dataset") == "typology_benchmark" else "🟢 Real Record"
                     ubo_data.append({
                         "Name": u.name,
                         "Type": u.entity_type.value,
                         "Jurisdiction": u.jurisdiction or "N/A",
                         "Effective Ownership": f"{u.effective_ownership_percentage}%" if u.effective_ownership_percentage else "Sole Control / Disclosed",
+                        "Data Provenance": prov,
                     })
                 st.dataframe(pd.DataFrame(ubo_data), use_container_width=True)
             else:
@@ -184,13 +222,16 @@ if st.button("Run KYB Investigation", type="primary"):
             st.subheader("Ownership Hierarchy & Chain of Control")
             edge_list = []
             for edge in response.ownership_graph.edges:
+                src_txt = edge.citation.source if edge.citation else "Uncited"
+                prov = "🟡 Mock Benchmark" if ("Synthetic" in src_txt or "Simulated" in src_txt or is_synthetic) else "🟢 Real Leak / Registry"
                 edge_list.append({
                     "From Entity": edge.from_entity_id,
                     "To Entity": edge.to_entity_id,
                     "Relationship": edge.relationship.value,
                     "Declared Stake": f"{edge.ownership_percentage}%" if edge.ownership_percentage is not None else "N/A",
                     "Grade": edge.evidence_grade.value,
-                    "Source Citation": edge.citation.source if edge.citation else "Uncited",
+                    "Data Provenance": prov,
+                    "Source Citation": src_txt,
                 })
             st.dataframe(pd.DataFrame(edge_list), use_container_width=True)
 
