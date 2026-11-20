@@ -292,6 +292,38 @@
 </head>
 <body class="bg-paper text-ink font-sans antialiased overflow-hidden select-none text-[14px] leading-[22px] transition-colors duration-200">
 
+  <!-- HERO TAKEOVER ANALYZING OVERLAY (Full-Screen to Search Bar Morph) -->
+  <div id="heroAnalyzingOverlay" class="fixed inset-0 z-50 pointer-events-none opacity-0 transition-opacity duration-300 flex items-center justify-center overflow-hidden" style="display: none;">
+    <!-- Backdrop Blur -->
+    <div id="heroAnalyzingBackdrop" class="absolute inset-0 bg-[#F5F3EE]/85 dark:bg-[#161514]/90 backdrop-blur-md transition-opacity duration-500 opacity-0"></div>
+
+    <!-- The Morphing Hero Card -->
+    <div id="heroAnalyzingCard" class="relative z-10 flex flex-col items-center justify-center text-center p-6 max-w-lg pointer-events-auto" style="will-change: transform, opacity; transform-origin: center center;">
+      
+      <!-- Brand Crest / Pulsing Monogram -->
+      <div id="heroAnalyzingIcon" class="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl bg-clay text-white shadow-xl flex items-center justify-center font-serif font-extrabold text-2xl sm:text-3xl mb-5 transition-all duration-300">
+        <span class="animate-pulse">Æ</span>
+      </div>
+
+      <!-- Main "Analyzing..." in Grand Serif Font -->
+      <div id="heroAnalyzingTitleRow" class="flex items-center justify-center gap-3 mb-2 transition-all duration-300">
+        <span class="w-3.5 h-3.5 rounded-full bg-clay animate-ping shrink-0"></span>
+        <h2 id="heroAnalyzingText" class="font-serif text-3xl sm:text-5xl font-semibold text-clay tracking-tight leading-tight">
+          Analyzing...
+        </h2>
+      </div>
+
+      <!-- Target Entity Display -->
+      <div id="heroAnalyzingTarget" class="font-serif text-lg sm:text-xl font-medium text-ink mt-1 transition-all duration-300"></div>
+
+      <!-- Subtitle & Traversal Indicator -->
+      <p id="heroAnalyzingSubtext" class="text-[12px] sm:text-[13px] text-ink-secondary mt-3 font-sans max-w-sm transition-all duration-300">
+        Traversing multi-hop ownership registries & evaluating compliance graph...
+      </p>
+
+    </div>
+  </div>
+
   <!-- MAIN CONTAINER (Fixed Desktop Workspace) -->
   <div class="w-screen h-screen flex flex-row overflow-hidden bg-paper">
 
@@ -431,7 +463,7 @@
               class="w-full h-[38px] bg-paper-card border border-paper-border rounded-lg pl-9 pr-28 text-[13px] text-ink placeholder:text-ink-muted focus:outline-none focus:border-clay focus:ring-1 focus:ring-clay/30 transition-all shadow-sm"
             />
             <div class="absolute right-2.5 flex items-center">
-              <div id="searchSpinner" class="hidden flex items-center gap-1.5 px-2 py-0.5 rounded bg-clay/15 text-clay text-[11px] font-medium live-pulse">
+              <div id="searchSpinner" class="hidden flex items-center gap-1.5 px-2.5 py-0.5 rounded bg-clay/15 text-clay text-[12px] font-serif font-semibold tracking-tight live-pulse transition-opacity duration-200">
                 <span class="w-1.5 h-1.5 rounded-full bg-clay animate-ping"></span>
                 <span>Analyzing...</span>
               </div>
@@ -1051,13 +1083,137 @@
       svgEl.style.transform = 'scale(1)';
     }
 
+    // Hero Analyzing Takeover Animation (Full-Screen Morph to Search Bar)
+    function triggerHeroAnalyzingAnimation(entityName) {
+      return new Promise((resolve) => {
+        const overlay = document.getElementById('heroAnalyzingOverlay');
+        const backdrop = document.getElementById('heroAnalyzingBackdrop');
+        const card = document.getElementById('heroAnalyzingCard');
+        const icon = document.getElementById('heroAnalyzingIcon');
+        const titleRow = document.getElementById('heroAnalyzingTitleRow');
+        const targetLabel = document.getElementById('heroAnalyzingTarget');
+        const subtext = document.getElementById('heroAnalyzingSubtext');
+        const searchSpinner = document.getElementById('searchSpinner');
+        const enterBadge = document.getElementById('searchEnterBadge');
+
+        if (!overlay || !card || !searchSpinner) {
+          resolve();
+          return;
+        }
+
+        // Set entity name in the hero display
+        if (targetLabel) {
+          targetLabel.textContent = entityName ? `Target: ${entityName}` : '';
+        }
+
+        // Reset hero styles to starting position (centered, full size)
+        card.style.transition = 'none';
+        card.style.transform = 'translate3d(0, 0, 0) scale(1)';
+        card.style.opacity = '1';
+        if (icon) {
+          icon.style.transition = 'none';
+          icon.style.opacity = '1';
+          icon.style.transform = 'scale(1)';
+        }
+        if (targetLabel) {
+          targetLabel.style.transition = 'none';
+          targetLabel.style.opacity = '1';
+        }
+        if (subtext) {
+          subtext.style.transition = 'none';
+          subtext.style.opacity = '1';
+        }
+
+        // Show overlay with backdrop
+        overlay.style.pointerEvents = 'auto';
+        overlay.style.display = 'flex';
+        // Force reflow
+        void overlay.offsetWidth;
+        overlay.style.opacity = '1';
+        backdrop.style.opacity = '1';
+
+        // Prepare the in-bar search spinner invisibly so it occupies layout & can be measured
+        if (enterBadge) enterBadge.classList.add('hidden');
+        searchSpinner.classList.remove('hidden');
+        searchSpinner.style.opacity = '0';
+
+        // Hold centered hero takeover so the user/judges clearly see the grand text
+        setTimeout(() => {
+          // Calculate the exact bounding coordinates of searchSpinner vs the hero title
+          const spinnerRect = searchSpinner.getBoundingClientRect();
+          const titleRect = titleRow.getBoundingClientRect();
+
+          let targetCenterX = spinnerRect.left + (spinnerRect.width / 2);
+          let targetCenterY = spinnerRect.top + (spinnerRect.height / 2);
+
+          // Fallback if spinner rect has 0 width
+          if (!spinnerRect.width || spinnerRect.width === 0) {
+            const searchBox = document.getElementById('topSearchInput');
+            const boxRect = searchBox.getBoundingClientRect();
+            targetCenterX = boxRect.right - 55;
+            targetCenterY = boxRect.top + (boxRect.height / 2);
+          }
+
+          const currentCenterX = titleRect.left + (titleRect.width / 2);
+          const currentCenterY = titleRect.top + (titleRect.height / 2);
+
+          const deltaX = Math.round(targetCenterX - currentCenterX);
+          const deltaY = Math.round(targetCenterY - currentCenterY);
+
+          // Calculate scale factor from big text (~44px height) to small pill (~24px height)
+          const scale = Math.max(0.22, Math.min(0.34, (spinnerRect.height || 24) / (titleRect.height || 54)));
+
+          // Smoothly dissolve backdrop, icon, target label and subtitle
+          backdrop.style.transition = 'opacity 550ms cubic-bezier(0.16, 1, 0.3, 1)';
+          backdrop.style.opacity = '0';
+          if (icon) {
+            icon.style.transition = 'opacity 300ms ease, transform 300ms ease';
+            icon.style.opacity = '0';
+            icon.style.transform = 'scale(0.5)';
+          }
+          if (targetLabel) {
+            targetLabel.style.transition = 'opacity 300ms ease';
+            targetLabel.style.opacity = '0';
+          }
+          if (subtext) {
+            subtext.style.transition = 'opacity 300ms ease';
+            subtext.style.opacity = '0';
+          }
+
+          // Animate card shrinking & gliding right into the search bar
+          card.style.transition = 'transform 600ms cubic-bezier(0.16, 1, 0.3, 1), opacity 600ms ease';
+          card.style.transform = `translate3d(${deltaX}px, ${deltaY}px, 0) scale(${scale})`;
+
+          // Hand over to the search bar pill as soon as the card lands
+          setTimeout(() => {
+            searchSpinner.style.opacity = '1'; // Search bar pill takes over seamlessly
+            overlay.style.opacity = '0';
+            overlay.style.pointerEvents = 'none';
+            setTimeout(() => {
+              overlay.style.display = 'none';
+              resolve();
+            }, 80);
+          }, 600);
+        }, 750);
+      });
+    }
+
     // Execute Live API Investigation
     async function executeInvestigation(entityName, jurisdiction) {
-      searchSpinner.classList.remove('hidden');
-      const enterBadge = document.getElementById('searchEnterBadge');
-      if (enterBadge) enterBadge.classList.add('hidden');
+      if (!entityName) return;
+
+      // Update search bar input and close dropdown
+      const topSearch = document.getElementById('topSearchInput');
+      if (topSearch) topSearch.value = entityName;
+      const searchDropdown = document.getElementById('searchDropdown');
+      if (searchDropdown) searchDropdown.classList.add('hidden');
+
       const mapPh = document.getElementById('initialMapPlaceholder');
       if (mapPh) mapPh.style.display = 'none';
+
+      // Launch full-screen hero takeover that morphs into the search bar
+      const animationPromise = triggerHeroAnalyzingAnimation(entityName);
+
       try {
         const payload = {
           entity_name: entityName,
@@ -1065,53 +1221,63 @@
           max_depth: currentDepth
         };
 
-        const res = await fetch('/v1/verify-entity', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'X-API-Key': 'test-key'
-          },
-          body: JSON.stringify(payload)
-        });
-
-        if (!res.ok) {
-          throw new Error('API returned status ' + res.status);
-        }
-
-        const data = await res.json();
-        currentInvestigation = data;
-
-        // Also fetch Gemini Report Summary
-        let summary = null;
-        try {
-          const reportRes = await fetch(`/v1/investigation/${data.investigation_id}/report`, {
-            headers: { 'X-API-Key': 'test-key' }
+        const apiPromise = (async () => {
+          const res = await fetch('/v1/verify-entity', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'X-API-Key': 'test-key'
+            },
+            body: JSON.stringify(payload)
           });
-          if (reportRes.ok) {
-            summary = await reportRes.json();
-          }
-        } catch (e) {
-          console.warn('Gemini report fetch fallback:', e);
-        }
 
-        // Also fetch Audit Trail
-        try {
-          const auditRes = await fetch(`/v1/audit/${data.audit_log_id}`, {
-            headers: { 'X-API-Key': 'test-key' }
-          });
-          if (auditRes.ok) {
-            rawAuditLogs = await auditRes.json();
+          if (!res.ok) {
+            throw new Error('API returned status ' + res.status);
           }
-        } catch (e) {
-          console.warn('Audit trail fetch fallback:', e);
-        }
 
-        renderDashboard(data, summary);
+          const data = await res.json();
+
+          // Also fetch Gemini Report Summary
+          let summary = null;
+          try {
+            const reportRes = await fetch(`/v1/investigation/${data.investigation_id}/report`, {
+              headers: { 'X-API-Key': 'test-key' }
+            });
+            if (reportRes.ok) {
+              summary = await reportRes.json();
+            }
+          } catch (e) {
+            console.warn('Gemini report fetch fallback:', e);
+          }
+
+          // Also fetch Audit Trail
+          try {
+            const auditRes = await fetch(`/v1/audit/${data.audit_log_id}`, {
+              headers: { 'X-API-Key': 'test-key' }
+            });
+            if (auditRes.ok) {
+              rawAuditLogs = await auditRes.json();
+            }
+          } catch (e) {
+            console.warn('Audit trail fetch fallback:', e);
+          }
+
+          return { data, summary };
+        })();
+
+        // Wait for BOTH the animation flight to dock AND the API payload
+        const [_, result] = await Promise.all([animationPromise, apiPromise]);
+
+        currentInvestigation = result.data;
+        renderDashboard(result.data, result.summary);
+
       } catch (err) {
         console.error('Investigation failed:', err);
         alert('Investigation error: ' + err.message);
       } finally {
         searchSpinner.classList.add('hidden');
+        searchSpinner.style.opacity = '1';
+        const enterBadge = document.getElementById('searchEnterBadge');
         if (enterBadge) enterBadge.classList.remove('hidden');
       }
     }
