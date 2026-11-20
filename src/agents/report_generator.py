@@ -125,7 +125,7 @@ class ReportGeneratorAgent:
             return self._generate_rule_based(response)
 
         # Critical 5: call with exponential retry
-        model_name = getattr(settings, "gemini_model", "gemini-2.5-flash-preview-05-20")
+        model_name = getattr(settings, "gemini_model", "gemini-3.8-flash")
         result = _call_gemini_api_with_retry(
             self._gemini_client,
             model=model_name,
