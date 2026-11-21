@@ -13,6 +13,11 @@
   <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:ital,wght@0,400..700;1,400..700&family=JetBrains+Mono:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400..700;1,6..72,400..600&display=swap" rel="stylesheet">
   <script src="https://cdn.tailwindcss.com"></script>
   <script>
+    if (typeof tailwind === 'undefined') {
+      document.write('<script src="/static/tailwind.cdn.js"><\/script>');
+    }
+  </script>
+  <script>
     tailwind.config = {
       darkMode: 'class',
       theme: {
