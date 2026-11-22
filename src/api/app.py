@@ -153,6 +153,18 @@ async def limit_request_size_middleware(request: Request, call_next):
             media_type="application/json",
         )
 
+
+@app.middleware("http")
+async def add_security_headers_middleware(request: Request, call_next):
+    """Attaches defensive HTTP security headers to every response."""
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    response.headers["Permissions-Policy"] = "geolocation=(), microphone=(), camera=()"
+    response.headers["Cross-Origin-Opener-Policy"] = "same-origin"
+    return response
+
 # ---------------------------------------------------------------------------
 # CORS Configuration
 # ---------------------------------------------------------------------------
@@ -275,7 +287,7 @@ def health_check(storage: StorageManager = Depends(get_storage)) -> Dict[str, An
         logger.error("Health check database probe failed: %s", exc)
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=f"Database connectivity check failed: {exc}",
+            detail="Database connectivity check failed.",
         )
     return {
         "status": "healthy",
@@ -339,6 +351,7 @@ async def verify_entity(
 def get_investigation(
     investigation_id: str,
     _api_key: str = Security(_require_api_key),
+    _rate_limit: None = Depends(_check_rate_limit),
     storage: StorageManager = Depends(get_storage),
 ) -> VerificationResponse:
     """Retrieves an existing investigation report by ID from persistent storage."""
@@ -359,6 +372,7 @@ def get_investigation(
 async def get_investigation_report(
     investigation_id: str,
     _api_key: str = Security(_require_api_key),
+    _rate_limit: None = Depends(_check_rate_limit),
     storage: StorageManager = Depends(get_storage),
     report_agent: ReportGeneratorAgent = Depends(get_report_agent),
 ) -> ComplianceSummary:
@@ -380,6 +394,7 @@ async def get_investigation_report(
 def get_audit_trail(
     audit_log_id: str,
     _api_key: str = Security(_require_api_key),
+    _rate_limit: None = Depends(_check_rate_limit),
     storage: StorageManager = Depends(get_storage),
 ) -> List[AuditEntry]:
     """Retrieves the immutable audit trail for an investigation from persistent storage."""
@@ -399,6 +414,7 @@ def get_audit_trail(
 def sync_investigation_to_bigquery(
     investigation_id: str,
     _api_key: str = Security(_require_api_key),
+    _rate_limit: None = Depends(_check_rate_limit),
     storage: StorageManager = Depends(get_storage),
 ) -> Dict[str, Any]:
     """

@@ -187,6 +187,67 @@
     .dark circle[fill="#F2EFE8"] { fill: #2B2823 !important; }
     .dark circle[stroke="#EAE5DB"] { stroke: #2E2B25 !important; }
 
+    /* =========================================================================
+       CUSTOM VARIANT: V0ID FULL-PAGE OBSIDIAN THEME (Crimson Red & Dark Navy Blue)
+       ========================================================================= */
+    html.custom-void {
+      --bg-canvas: #0B0B0F;
+      --bg-card: #12131C;
+      --bg-rail: #08080C;
+      --bg-subtle: #151724;
+      --bg-muted: #1B1E2F;
+      --bg-hover: #1F2337;
+      --border: #23273B;
+      --border-hover: #3B4366;
+      --ink: #F3F4F8;
+      --ink-secondary: #C8C9D2;
+      --ink-muted: #7D7E8A;
+      --dot-color: #22263A;
+      --input-bg: #141520;
+      --table-hover: #181A28;
+    }
+
+    html.custom-void header {
+      background-image:
+        radial-gradient(ellipse 45% 120% at 18% 0%, rgba(215, 38, 61, 0.16), transparent 70%),
+        radial-gradient(ellipse 50% 120% at 82% 0%, rgba(10, 36, 99, 0.28), transparent 75%) !important;
+    }
+
+    html.custom-void aside {
+      background-image:
+        radial-gradient(circle at 50% 0%, rgba(215, 38, 61, 0.18), transparent 35%),
+        radial-gradient(circle at 50% 100%, rgba(10, 36, 99, 0.28), transparent 45%) !important;
+    }
+
+    html.custom-void #dossierPane {
+      background-image:
+        radial-gradient(ellipse 70% 45% at 25% 12%, rgba(215, 38, 61, 0.14), transparent 70%),
+        radial-gradient(ellipse 75% 55% at 80% 85%, rgba(10, 36, 99, 0.26), transparent 75%) !important;
+    }
+
+    html.custom-void #verdictCard,
+    html.custom-void #dossierPane .bg-paper-card,
+    html.custom-void #bottomDrawer,
+    html.custom-void #nodeDetailsCard,
+    html.custom-void #searchDropdown {
+      box-shadow: 0 8px 28px -6px rgba(6, 12, 34, 0.65), inset 0 1px 0 0 rgba(215, 38, 61, 0.22) !important;
+    }
+
+    html.custom-void .bg-dot-pattern,
+    html.custom-void #graphContainer {
+      background-image:
+        radial-gradient(var(--dot-color) 1.5px, transparent 1.5px),
+        radial-gradient(ellipse 55% 55% at 20% 20%, rgba(215, 38, 61, 0.12), transparent 70%),
+        radial-gradient(ellipse 65% 65% at 80% 80%, rgba(10, 36, 99, 0.26), transparent 75%) !important;
+      background-size: 20px 20px, 100% 100%, 100% 100% !important;
+    }
+
+    html.custom-void rect[fill="#FFFDF9"] { fill: #131522 !important; }
+    html.custom-void rect[fill="#FFFDF9"]:not([stroke="#D7263D"]):not([stroke="#B23A32"]) { stroke: #2D3552 !important; }
+    html.custom-void circle[fill="#FFFDF9"] { fill: #131522 !important; }
+    html.custom-void circle[fill="#F2EFE8"] { fill: #1B1E2F !important; }
+    html.custom-void circle[stroke="#EAE5DB"] { stroke: #23273B !important; }
+
     .bg-dot-pattern {
       background-image: radial-gradient(var(--dot-color) 1.5px, transparent 1.5px);
       background-size: 20px 20px;
@@ -428,13 +489,21 @@
       </div>
 
       <!-- Rail Footer: Theme toggle & User profile -->
-      <div class="flex flex-col gap-3">
-        <!-- Warm Dark Toggle -->
-        <button id="themeToggle" class="flex items-center gap-3.5 px-3 py-2 rounded-lg hover:bg-[#E5E1D8]/60 text-ink-secondary hover:text-ink font-normal text-[13px] transition-colors" title="Toggle warm dark mode">
+      <div class="flex flex-col gap-2">
+        <!-- Theme Mode Toggle (Cycles Light / Dark / Custom) -->
+        <button id="themeToggle" class="flex items-center gap-3.5 px-3 py-2 rounded-lg hover:bg-[#E5E1D8]/60 text-ink-secondary hover:text-ink font-normal text-[13px] transition-colors" title="Cycle theme mode (Light / Dark / Custom)">
           <svg width="20" height="20" class="w-5 h-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
             <path stroke-linecap="round" stroke-linejoin="round" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z" />
           </svg>
           <span id="themeToggleLabel" class="opacity-0 group-hover:opacity-100 transition-opacity duration-200 whitespace-nowrap">Dark variant</span>
+        </button>
+
+        <!-- Custom Variant (Full-Page V0id Crimson & Navy Theme) -->
+        <button id="customThemeToggle" onclick="toggleCustomTheme()" class="flex items-center gap-3.5 px-3 py-2 rounded-lg hover:bg-[#E5E1D8]/60 text-ink-secondary hover:text-ink font-normal text-[13px] transition-colors border border-transparent" title="Toggle Custom variant (V0id Crimson & Navy theme)">
+          <svg width="20" height="20" class="w-5 h-5 shrink-0 text-[#D7263D]" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M5 3v4M3 5h4M6 17v4m-2-2h4m5-16l2.286 6.857L21 12l-5.714 2.143L13 21l-2.286-6.857L5 12l5.714-2.143L13 3z" />
+          </svg>
+          <span id="customThemeLabel" class="opacity-0 group-hover:opacity-100 transition-opacity duration-200 whitespace-nowrap">Custom variant</span>
         </button>
 
         <div class="h-[1px] bg-paper-border my-1"></div>
@@ -1183,32 +1252,57 @@
     let currentTab = 'ownership';
     let pathMode = 'concerning';
     let isDark = false;
+    let currentTheme = 'light';
     let currentZoom = 1;
     let rawAuditLogs = [];
 
-    // Theme Toggle with LocalStorage & clean CSS Variable switching
+    // Theme Toggle with 3-Mode Switching (light / dark / custom)
     const themeToggle = document.getElementById('themeToggle');
     const themeLabel = document.getElementById('themeToggleLabel');
+    const customThemeToggle = document.getElementById('customThemeToggle');
+    const customThemeLabel = document.getElementById('customThemeLabel');
 
-    function applyTheme(dark) {
-      isDark = dark;
-      if (isDark) {
+    function applyTheme(mode) {
+      if (mode === true) mode = 'dark';
+      if (mode === false || !mode) mode = 'light';
+      currentTheme = mode;
+      isDark = (mode === 'dark' || mode === 'custom');
+
+      document.documentElement.classList.remove('dark', 'custom-void');
+      if (mode === 'dark') {
         document.documentElement.classList.add('dark');
+        if (themeLabel) themeLabel.textContent = 'Custom variant';
+      } else if (mode === 'custom') {
+        document.documentElement.classList.add('dark', 'custom-void');
         if (themeLabel) themeLabel.textContent = 'Light variant';
-        localStorage.setItem('aegis-theme', 'dark');
       } else {
-        document.documentElement.classList.remove('dark');
         if (themeLabel) themeLabel.textContent = 'Dark variant';
-        localStorage.setItem('aegis-theme', 'light');
       }
+
+      if (customThemeToggle) {
+        if (mode === 'custom') {
+          customThemeToggle.classList.add('bg-[#1B1E2F]', 'border-[#D7263D]/40', 'text-white');
+        } else {
+          customThemeToggle.classList.remove('bg-[#1B1E2F]', 'border-[#D7263D]/40', 'text-white');
+        }
+      }
+      if (customThemeLabel) {
+        customThemeLabel.textContent = mode === 'custom' ? 'Custom variant ✓' : 'Custom variant';
+      }
+      localStorage.setItem('aegis-theme', mode);
+    }
+
+    function toggleCustomTheme() {
+      applyTheme(currentTheme === 'custom' ? 'light' : 'custom');
     }
 
     themeToggle.addEventListener('click', () => {
-      applyTheme(!isDark);
+      const next = currentTheme === 'light' ? 'dark' : (currentTheme === 'dark' ? 'custom' : 'light');
+      applyTheme(next);
     });
 
     // Boot theme: always open in the default light (white/paper) theme on load
-    applyTheme(false);
+    applyTheme('light');
 
     // Search focus & suggestions
     const searchInput = document.getElementById('topSearchInput');
@@ -2504,7 +2598,13 @@
 
       const invId = (currentInvestigation && currentInvestigation.investigation_id) || 'inv_sonnette_panama_01';
       try {
-        const resp = await fetch(`/v1/investigation/${invId}/sync-bigquery`, { method: 'POST' });
+        const resp = await fetch(`/v1/investigation/${invId}/sync-bigquery`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-API-Key': 'test-key'
+          }
+        });
         const res = await resp.json();
         if (label) label.innerText = '✓ Synced';
         if (btn) btn.style.borderColor = '#4E7D5B';

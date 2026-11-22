@@ -50,7 +50,7 @@ class NumberedCanvas(canvas.Canvas):
         # Footer
         page_str = f"Page {self._pageNumber} of {total_pages}"
         self.drawRightString(558, 36, page_str)
-        self.drawString(54, 36, "Google DeepMind x Google Cloud Buildathon 2026 | Confidential Briefing")
+        self.drawString(54, 36, "Google DeepMind x Google Cloud Buildathon 2026 | Technical Architecture Briefing")
         self.setStrokeColor(colors.HexColor("#E2E8F0"))
         self.setLineWidth(0.5)
         self.line(54, 46, 558, 46)
