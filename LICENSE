@@ -1,33 +1,111 @@
-MIT License
+AEGIS KYB — PROPRIETARY & SOURCE-AVAILABLE EVALUATION LICENSE
 
-Copyright (c) 2026 Minov K Jomon & Team V0id (Aegis KYB — Autonomous Beneficial Ownership & AML Intelligence)
+Copyright (c) 2026 Minov K Jomon & Team V0id. All Rights Reserved.
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+PLEASE READ THIS LICENSE AGREEMENT CAREFULLY BEFORE VIEWING, DOWNLOADING,
+CLONING, OR EXECUTING ANY PART OF THIS REPOSITORY. BY ACCESSING OR USING
+THIS SOFTWARE, YOU AGREE TO BE BOUND BY THE TERMS BELOW.
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+--------------------------------------------------------------------------------
+1. OWNERSHIP & INTELLECTUAL PROPERTY
+--------------------------------------------------------------------------------
+All rights, title, and interest in and to the software, source code, algorithms,
+multi-agent orchestration workflows, UI designs, cryptographic audit schemas,
+documentation, and trademarks ("Aegis KYB", "V0id") contained in this
+repository ("the Software") are and shall remain the exclusive property of
+Minov K Jomon and Team V0id ("the Copyright Holders"). Except for the limited
+evaluation permission explicitly granted below, no license or right is granted,
+whether expressly, by implication, or by estoppel.
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+--------------------------------------------------------------------------------
+2. LIMITED EVALUATION & REVIEW GRANT
+--------------------------------------------------------------------------------
+Subject to strict compliance with all restrictions in Section 3, the Copyright
+Holders grant you a limited, non-exclusive, non-transferable, non-sublicensable,
+revocable permission to view, download, and execute the Software locally SOLELY
+for:
+  (a) Non-commercial technical evaluation, hackathon/buildathon judging, or
+      academic inspection; and
+  (b) Security or code review of the Software as hosted on this repository.
 
----
+While this repository is publicly hosted on GitHub, standard GitHub Terms of
+Service apply solely to viewing the repository and creating unmodified forks
+for personal inspection; no rights to redistribute, deploy, modify for external
+use, or commercialize are conferred.
 
-Third-Party & Public Data Source Attribution Notice:
-Software source code in this repository is licensed under the MIT License above.
-External public registry datasets and investigative records retrieved, indexed, or
-referenced by Aegis KYB remain subject to their respective primary licenses and terms:
-- UK Companies House Public Register: Open Government Licence v3.0
-- GLEIF Global LEI Index: CC0 1.0 Universal Public Domain Dedication
-- ICIJ Offshore Leaks Database (Panama Papers / Pandora Papers): ODbL / CC BY-SA 3.0
-- OpenSanctions & Consolidated Sanctions Lists: OpenSanctions Licensing Terms
-- OpenCorporates Registry Data: OpenCorporates Terms & Conditions
+--------------------------------------------------------------------------------
+3. STRICT RESTRICTIONS (NO COMMERCIAL USE, NO REDISTRIBUTION, NO SAAS)
+--------------------------------------------------------------------------------
+Without a separate prior written commercial license signed by the Copyright
+Holders, you are strictly PROHIBITED from:
+  (a) Commercial or Production Use: Using the Software, in whole or in part,
+      for any commercial, revenue-generating, internal enterprise KYC/KYB
+      compliance workflow, client onboarding, or production operations;
+  (b) Hosted Service / SaaS / Competing API Offering: Deploying, hosting,
+      wrapping, or making the Software (or any derivative work) available over
+      a network as a Software-as-a-Service (SaaS), API endpoint, compliance
+      platform, or managed service for third parties;
+  (c) Redistribution & Sublicensing: Copying, publishing, distributing, selling,
+      renting, leasing, or sublicensing the Software or derivative works to any
+      third party;
+  (d) Removal of Notices & Misrepresentation: Removing, obscuring, or altering
+      any copyright, proprietary notice, trademark, or attribution ("Aegis KYB",
+      "Team V0id"), or claiming endorsement by the Copyright Holders;
+  (e) Unauthorized Derivative Works: Creating derivative products or competing
+      commercial tools derived from the Software's code, prompts, or UI.
+
+--------------------------------------------------------------------------------
+4. KYB / AML REGULATORY & COMPLIANCE DISCLAIMER (NO LEGAL OR FINANCIAL ADVICE)
+--------------------------------------------------------------------------------
+THE SOFTWARE IS AN AUTOMATED DECISION-SUPPORT AND PROTOTYPE INTELLIGENCE TOOL.
+IT DOES NOT CONSTITUTE LEGAL, REGULATORY, FINANCIAL, COMPLIANCE, OR SANCTIONS
+COUNSEL. Risk scores, Ultimate Beneficial Owner (UBO) percentages, entity
+resolutions, sanctions screening matches, and AI-generated compliance summaries
+(including outputs produced by Google Gemini models) are probabilistic and
+informational only.
+
+Use of the Software does not ensure or certify regulatory compliance under FATF
+Recommendations 24/25, the U.S. Corporate Transparency Act / FinCEN BOI rules,
+OFAC regulations, the EU AMLR/AMLD6 package, UK Money Laundering Regulations,
+or any other anti-money laundering (AML), counter-terrorist financing (CTF), or
+sanctions regime. Qualified human compliance officers MUST independently verify
+all outputs, entity relationships, and primary registry filings before taking any
+onboarding, rejection, de-risking, SAR filing, or legal action.
+
+--------------------------------------------------------------------------------
+5. THIRD-PARTY REGISTRY & INVESTIGATIVE DATA PROVENANCE NOTICE
+--------------------------------------------------------------------------------
+External public registry data, legal entity identifiers, sanctions lists, and
+investigative records queried, indexed, or referenced by the Software remain the
+intellectual property of their respective maintainers and are governed strictly
+by their own primary licenses and terms:
+  - UK Companies House Public Register: Open Government Licence v3.0
+  - GLEIF Global LEI Index: CC0 1.0 Universal Public Domain Dedication
+  - ICIJ Offshore Leaks Database (Panama Papers / Pandora Papers):
+    ODbL / CC BY-SA 3.0 (see offshoreleaks.icij.org/pages/database)
+  - OpenSanctions & Consolidated Sanctions Lists: OpenSanctions Licensing Terms
+  - OpenCorporates Registry Data: OpenCorporates Terms & Conditions
+
+Inclusion of any person, company, or address in investigative leak datasets
+(such as the ICIJ Offshore Leaks Database) does not imply or assert criminal,
+fraudulent, or unlawful conduct. Public registry and leaked records may be
+incomplete, historical, or superseded.
+
+--------------------------------------------------------------------------------
+6. DISCLAIMER OF WARRANTY & LIMITATION OF LIABILITY
+--------------------------------------------------------------------------------
+THE SOFTWARE IS PROVIDED "AS IS" AND "AS AVAILABLE", WITHOUT WARRANTY OF ANY
+KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, ACCURACY, COMPLETENESS,
+NON-INFRINGEMENT, OR REGULATORY COMPLIANCE.
+
+IN NO EVENT SHALL MINOV K JOMON, TEAM V0ID, OR ANY CONTRIBUTORS BE LIABLE FOR ANY
+DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, REGULATORY, OR CONSEQUENTIAL
+DAMAGES (INCLUDING, BUT NOT LIMITED TO, LOSS OF DATA, LOSS OF PROFITS,
+REGULATORY FINES OR PENALTIES, BUSINESS INTERRUPTION, OR WRONGFUL ONBOARDING /
+DE-RISKING CLAIMS) ARISING IN ANY WAY OUT OF THE USE OF OR INABILITY TO USE THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+For commercial licensing inquiries, enterprise deployment, or permissions beyond
+this Agreement, contact Minov K Jomon / Team V0id via the official repository:
+https://github.com/MinovKJ/beneficial-ownership-tracking

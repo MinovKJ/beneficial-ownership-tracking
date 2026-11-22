@@ -4,7 +4,7 @@
 [![Tests](https://img.shields.io/badge/tests-58%2F58%20passing-success?style=flat-square&logo=pytest)](file:///C:/Users/Minov%20k%20jomon/Downloads/gglbuildathone/tests)
 [![Google AI](https://img.shields.io/badge/Google%20AI-Gemini%203.8%20Flash%20%7C%20Embedding%202-4285F4?style=flat-square&logo=google)](https://ai.google.dev/)
 [![Google Cloud](https://img.shields.io/badge/GCP-Cloud%20Run%20%7C%20Cloud%20Build%20%7C%20BigQuery-34A853?style=flat-square&logo=googlecloud)](https://cloud.google.com/)
-[![License](https://img.shields.io/badge/license-MIT-blue?style=flat-square)](LICENSE)
+[![License](https://img.shields.io/badge/license-Proprietary%20%7C%20All%20Rights%20Reserved-D7263D?style=flat-square)](LICENSE)
 
 > **Live Production Deployment (Cloud Run):**  
 > 🔗 **[https://beneficial-ownership-tracking-336849680123.us-central1.run.app](https://beneficial-ownership-tracking-336849680123.us-central1.run.app)**  
