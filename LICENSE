@@ -1,0 +1,33 @@
+MIT License
+
+Copyright (c) 2026 Minov K Jomon & Team V0id (Aegis KYB — Autonomous Beneficial Ownership & AML Intelligence)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+---
+
+Third-Party & Public Data Source Attribution Notice:
+Software source code in this repository is licensed under the MIT License above.
+External public registry datasets and investigative records retrieved, indexed, or
+referenced by Aegis KYB remain subject to their respective primary licenses and terms:
+- UK Companies House Public Register: Open Government Licence v3.0
+- GLEIF Global LEI Index: CC0 1.0 Universal Public Domain Dedication
+- ICIJ Offshore Leaks Database (Panama Papers / Pandora Papers): ODbL / CC BY-SA 3.0
+- OpenSanctions & Consolidated Sanctions Lists: OpenSanctions Licensing Terms
+- OpenCorporates Registry Data: OpenCorporates Terms & Conditions
