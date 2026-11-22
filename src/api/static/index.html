@@ -7,6 +7,7 @@
   <meta http-equiv="Pragma" content="no-cache">
   <meta http-equiv="Expires" content="0">
   <title>Aegis KYB — Beneficial Ownership & AML Intelligence | Google Cloud x DeepMind</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23D7263D'/%3E%3Ctext x='50%25' y='54%25' dominant-baseline='central' text-anchor='middle' font-family='Georgia, serif' font-weight='800' font-size='36' fill='%2302182B'%3E%C3%86%3C/text%3E%3C/svg%3E">
   <!-- Google Fonts: Newsreader (Editorial Serif), Instrument Sans & JetBrains Mono -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -132,6 +133,13 @@
     .footer-brand-svg {
       max-width: none !important;
       max-height: none !important;
+    }
+    .brand-void {
+      background: linear-gradient(135deg, #D7263D 0%, #E11D48 45%, #1E3A8A 80%, #0A2463 100%);
+      -webkit-background-clip: text;
+      background-clip: text;
+      -webkit-text-fill-color: transparent;
+      color: #D7263D; /* fallback if clipping is unsupported */
     }
     .w-3\.5 { width: 14px !important; height: 14px !important; }
     .w-4 { width: 16px !important; height: 16px !important; }
@@ -1017,17 +1025,17 @@
 
   </div>
 
-  <!-- SCROLLABLE WEBSITE FOOTER ("Build with Gemini" Editorial Footer) -->
+  <!-- SCROLLABLE WEBSITE FOOTER ("Build by V0id" Editorial Footer) -->
   <footer id="aegisSiteFooter" class="w-full bg-[#0B0B0F] text-white relative overflow-hidden select-text" style="border-top: 1px solid rgba(255, 255, 255, 0.08);">
-    <!-- Subtle Top Ambient Glow -->
-    <div class="pointer-events-none absolute inset-x-0 top-0 h-56" style="background: radial-gradient(ellipse 65% 100% at 50% 0%, rgba(102, 126, 234, 0.16), transparent 72%);"></div>
+    <!-- Subtle Top Ambient Glow (Crimson Red & Dark Navy Blue Backlight) -->
+    <div class="pointer-events-none absolute inset-x-0 top-0 h-64" style="background: radial-gradient(ellipse 55% 100% at 32% 0%, rgba(215, 38, 61, 0.24), transparent 72%), radial-gradient(ellipse 60% 100% at 68% 0%, rgba(10, 36, 99, 0.42), transparent 75%);"></div>
 
     <div class="relative max-w-[1220px] mx-auto px-6 sm:px-10 pt-14 pb-10">
       <!-- Top Hero Row -->
       <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-6">
         <div>
           <h2 class="text-[32px] sm:text-[42px] font-sans font-normal tracking-tight leading-tight text-white">
-            Build with <span class="font-medium bg-gradient-to-r from-[#6688FF] via-[#8CA4FF] to-[#A98BFF] bg-clip-text text-transparent">Gemini</span>
+            Build by <span class="brand-void font-medium">V0id</span>
           </h2>
           <p class="text-[13px] text-[#9A9AA6] mt-1.5 font-sans">
             Aegis KYB — Autonomous Beneficial Ownership &amp; AML Compliance Intelligence
@@ -1121,13 +1129,11 @@
               <span class="text-[11px] text-[#7D7E8A] mt-1">Cloud Run · BigQuery Lake · Cloud Build</span>
             </div>
 
-            <!-- Buildathon / Team V0id -->
+            <!-- Team V0id -->
             <div class="flex flex-col">
               <div class="flex items-center gap-2.5">
-                <span class="px-2 py-0.5 rounded bg-white text-[#0B0B0F] font-serif font-extrabold text-[13px] tracking-tight">Æ</span>
-                <span class="text-[17px] font-semibold tracking-tight text-white">Team V0id · H2S</span>
+                <span class="text-[17px] font-semibold tracking-tight text-white">Team <span class="brand-void">V0id</span></span>
               </div>
-              <span class="text-[11px] text-[#7D7E8A] mt-1">Startup Buildathon India 2026</span>
             </div>
           </div>
         </div>
@@ -1157,7 +1163,7 @@
       <!-- Bottom Legal & Attribution Bar -->
       <div class="mt-12 pt-6 flex flex-wrap items-center justify-between gap-4 text-[12px] text-[#8E8F9B]" style="border-top: 1px solid rgba(255, 255, 255, 0.1);">
         <div class="flex flex-wrap items-center gap-x-6 gap-y-2">
-          <a href="https://github.com/MinovKJ/beneficial-ownership-tracking/blob/main/LICENSE" target="_blank" rel="noopener noreferrer" class="hover:text-white transition-colors font-medium text-[#C8C9D2]">MIT License © 2026 Team V0id</a>
+          <a href="https://github.com/MinovKJ/beneficial-ownership-tracking/blob/main/LICENSE" target="_blank" rel="noopener noreferrer" class="hover:text-white transition-colors font-medium text-[#C8C9D2]">MIT License © 2026 Team <span class="brand-void">V0id</span></a>
           <a href="https://github.com/MinovKJ/beneficial-ownership-tracking/blob/main/SECURITY.md" target="_blank" rel="noopener noreferrer" class="hover:text-white transition-colors">Terms &amp; Data Provenance Guidelines</a>
           <a href="https://cloud.google.com/terms/cloud-privacy-notice" target="_blank" rel="noopener noreferrer" class="hover:text-white transition-colors">Google Cloud Privacy Policy</a>
           <a href="https://offshoreleaks.icij.org/pages/database" target="_blank" rel="noopener noreferrer" class="hover:text-white transition-colors">ICIJ Public Records Notice</a>
@@ -1201,11 +1207,8 @@
       applyTheme(!isDark);
     });
 
-    // Boot theme from localStorage or system preference
-    const savedTheme = localStorage.getItem('aegis-theme');
-    if (savedTheme === 'dark' || (!savedTheme && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
-      applyTheme(true);
-    }
+    // Boot theme: always open in the default light (white/paper) theme on load
+    applyTheme(false);
 
     // Search focus & suggestions
     const searchInput = document.getElementById('topSearchInput');

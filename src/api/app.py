@@ -252,6 +252,19 @@ def serve_dashboard():
     return Response(content="Aegis KYB Intelligence API is live.", media_type="text/plain")
 
 
+@app.get("/favicon.ico", include_in_schema=False)
+def serve_favicon():
+    """Serves the Crimson Red and Dark Navy Blue Æ brand favicon."""
+    svg_icon = (
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">'
+        '<rect width="64" height="64" rx="14" fill="#D7263D"/>'
+        '<text x="50%" y="54%" dominant-baseline="central" text-anchor="middle" '
+        'font-family="Georgia, serif" font-weight="800" font-size="36" fill="#02182B">&#198;</text>'
+        '</svg>'
+    )
+    return Response(content=svg_icon, media_type="image/svg+xml")
+
+
 @app.get("/v1/health", tags=["System"])
 def health_check(storage: StorageManager = Depends(get_storage)) -> Dict[str, Any]:
     db_status = "ok"
