@@ -1,245 +1,113 @@
 # Aegis KYB — Autonomous Beneficial Ownership & AML Intelligence
-### Google DeepMind × Google Cloud Startup Buildathon India 2026 (Team V0id)
 
-[![Tests](https://img.shields.io/badge/tests-58%2F58%20passing-success?style=flat-square&logo=pytest)](file:///C:/Users/Minov%20k%20jomon/Downloads/gglbuildathone/tests)
-[![Google AI](https://img.shields.io/badge/Google%20AI-Gemini%203.8%20Flash%20%7C%20Embedding%202-4285F4?style=flat-square&logo=google)](https://ai.google.dev/)
-[![Google Cloud](https://img.shields.io/badge/GCP-Cloud%20Run%20%7C%20Cloud%20Build%20%7C%20BigQuery-34A853?style=flat-square&logo=googlecloud)](https://cloud.google.com/)
-[![License](https://img.shields.io/badge/license-Proprietary%20%7C%20All%20Rights%20Reserved-D7263D?style=flat-square)](LICENSE)
+API-first Know Your Business (KYB) and Ultimate Beneficial Owner (UBO) verification platform built by Team V0id for the Google DeepMind x Google Cloud Startup Buildathon India 2026.
 
-> **Live Production Deployment (Cloud Run):**  
-> 🔗 **[https://beneficial-ownership-tracking-336849680123.us-central1.run.app](https://beneficial-ownership-tracking-336849680123.us-central1.run.app)**  
-> *GCP Project:* `kyb-intelligence-buildathon` · *Region:* `us-central1`
+- **Live Deployment (Cloud Run):** https://beneficial-ownership-tracking-336849680123.us-central1.run.app
+- **Models:** Google Gemini 3.8 Flash (`gemini-3.8-flash`) and Gemini Embedding 2 (`gemini-embedding-2`)
+- **GCP Project / Region:** `kyb-intelligence-buildathon` · `us-central1`
+- **Test Suite:** 58/58 passing (`pytest tests/ -v`)
+- **License:** Proprietary — All Rights Reserved ([LICENSE](LICENSE))
 
 ---
 
 ## Executive Summary
 
-Verifying who actually controls a commercial entity — its **Ultimate Beneficial Owner (UBO)** — is legally mandated under the US Corporate Transparency Act (2024), FATF Recommendations 24 & 25, and the EU AMLR/AMLD6 package. In 2025 alone, global AML, KYC, and sanctions penalties exceeded **\$3.8 Billion** (Fenergo). 
+Verifying Ultimate Beneficial Owners (UBOs) is legally required under the U.S. Corporate Transparency Act, FATF Recommendations 24 and 25, and the EU AMLR/AMLD6 framework. Global AML, KYC, and sanctions fines exceeded $3.8B in 2025 (Fenergo), while manual due diligence costs $5.00–$44.95 per account (U.S. GAO) and 20–40 minutes per entity for cross-border shell structures.
 
-Yet financial institutions still conduct UBO verification by hand:
-- Manual corporate due diligence costs **\$5.00 to \$44.95 per account** ([U.S. GAO](https://www.gao.gov/)).
-- Cross-border investigations through offshore shell entities require **20 to 40 minutes per entity** of manual registry stitching.
-- Complex ownership concealment — circular holding loops, nominee directors, and cross-alphabet transliterations (Cyrillic, Arabic, CJK) — regularly evade standard exact-string database filters.
-
-**Aegis KYB** is an API-first autonomous intelligence platform. Given a single seed entity (company name, registration number, or individual), Aegis executes autonomous multi-hop registry traversal, performs multilingual cross-script entity resolution with **Gemini Embedding 2**, calculates compound equity stakes across complex holding structures, runs real-time 3-tier sanctions screening, evaluates topological risk indicators, and generates citation-grounded compliance narratives powered by **Gemini 3.8 Flash** — anchored by a tamper-evident **SHA-256 cryptographic audit chain** streamed to **Google BigQuery**.
+Aegis KYB accepts a seed entity (company name, registration number, or individual) and returns a citation-grounded multi-hop ownership graph, compound effective ownership percentages, 3-tier sanctions screening results, topological risk indicators, a structured compliance summary, and a tamper-evident SHA-256 audit trail.
 
 ---
 
-## Key Differentiators & USPs
+## Key Differentiators
 
-| Capability | Legacy Providers (Sayari, Refinitiv, D&B) | Aegis KYB Intelligence |
+| Capability | Legacy Providers | Aegis KYB |
 |---|---|---|
-| **Graph Traversal** | Static, pre-compiled snapshots updated monthly/quarterly | **Live autonomous BFS traversal** across primary registries |
-| **Entity Resolution** | Exact match or basic Levenshtein distance | **4-pass resolution**: Exact → Token-Set Overlap → SequenceMatcher → **Gemini Embedding 2** (3072-dim semantic cosine similarity) |
-| **Cross-Script Matching** | Fails on Cyrillic/Arabic/CJK transliterations | **Multilingual semantic vectors** match names across different scripts |
-| **Evidence Grounding** | Opaque proprietary data dumps | **100% Citation-Grounded**: Every edge links to statutory government registers or verified investigative leaks |
-| **Audit & Governance** | Proprietary internal database logs | **Mathematical Tamper-Evidence**: SHA-256 cryptographic hash chain streamed to **Google BigQuery Compliance Lake** |
-| **Compliance Decisioning** | Unconstrained generative text or manual rules | **Deterministic Guardrail Override**: Gemini 3.8 Flash narrative is mathematically constrained by graph topology |
-| **Security Hardening** | Public interactive Swagger docs exposing schemas | **Hardened Production**: Swagger/OpenAPI endpoints disabled; 12-pattern prompt-injection guardrail; non-root container |
-| **Unit Economics** | Opaque \$50k–\$150k enterprise seat licenses | **Usage-based API**: \$0.50 down to \$0.20 per verification call |
+| **Graph Traversal** | Static pre-compiled snapshots | Live multi-hop BFS traversal (depth 1–8, 500-node cap) |
+| **Entity Resolution** | Exact string or basic fuzzy match | 4-pass resolution: Exact, Token-Set Overlap, SequenceMatcher, and Gemini Embedding 2 (3072-dim cosine similarity) |
+| **Cross-Script Matching** | Misses Cyrillic, Arabic, and CJK transliterations | Multilingual vector similarity + NFKD Unicode normalization |
+| **Citations** | Opaque proprietary records | Primary-source citation and evidence grade on every edge |
+| **Audit Trail** | Mutable internal logs | SHA-256 cryptographic hash chain synced to SQLite WAL and Google BigQuery (`kyb_intelligence`) |
+| **Compliance Decisions** | Unconstrained LLM output | Deterministic disposition guardrail override consistent with graph risk score |
+| **Production Security** | Exposed interactive schemas | `/docs`, `/redoc`, and `/openapi.json` disabled; per-IP rate limiting; 12-pattern prompt-injection scan; non-root container |
 
 ---
 
-## System Architecture
+## Multi-Agent Pipeline & Architecture
 
-```
-Client Application (API / Webhook / Web UI)
-                     │
-                     ▼
-  FastAPI Production Gateway [Cloud Run / uvicorn]
-  (Size Limit 1MB, Rate Limiter 60 req/min, Swagger Disabled)
-                     │
-                     ▼
-  Orchestrator Agent [Google ADK + BFS Traversal Loop]
-  ┌──────────────────┴───────────────────────────────────────────────────────┐
-  │                                                                          │
-  ▼                                                                          ▼
-[Registry Crawler Agent]                                          [Entity Resolution Agent]
-• UK Companies House (PSC statutory register)                     • Pass 1: Case/Punctuation Exact
-• GLEIF Global LEI Register (2M+ identifiers)                     • Pass 2: Token-Sort Overlap (Jaccard)
-• OpenCorporates Multi-Jurisdiction Engine                       • Pass 3: SequenceMatcher Ratio
-• ICIJ Offshore Leaks Database (Panama/Pandora)                   • Pass 4: Gemini Embedding 2 (3072-dim)
-  │                                                                          │
-  └──────────────────┬───────────────────────────────────────────────────────┘
-                     ▼
-           [Graph Memory Agent]
-           • NetworkX MultiDiGraph (Max 500 nodes)
-           • Compound UBO stake multiplication along traversal paths
-           • Multi-path parallel stake summation (capped at 100%)
-                     │
-                     ▼
-           [Sanctions Screener Agent]
-           • Tier 1: OpenSanctions Live REST API
-           • Tier 2: Pre-indexed Consolidated JSONL Database
-           • Tier 3: Built-in OFAC SDN, EU, UN, UK HMT Seed List
-           • NFKD Unicode normalization + Cyrillic/Latin homoglyph mapping
-                     │
-                     ▼
-           [Topological Risk Scoring Agent]
-           • Circular ownership cycle detection (NetworkX DAG evaluation)
-           • Nominee factory detection (repeated nominee appointments)
-           • Mass registered agent address clustering
-           • Secrecy & high-risk jurisdiction detection (FATF grey/black lists)
-                     │
-                     ▼
-           [Gemini 3.8 Flash Report Generator]
-           • Schema-enforced structured compliance narrative (Temperature 0.1)
-           • Deterministic Disposition Guardrail: Mathematical risk score
-             strictly enforces REJECT / ENHANCED_DUE_DILIGENCE / APPROVE
-                     │
-                     ▼
-           [Cryptographic Audit Engine & Storage]
-           • SHA-256 blockchain-style tamper-evident audit ledger
-           • Local SQLite WAL persistence + BigQuery compliance lake export
-```
+| Component | Responsibility | Primary Implementation |
+|---|---|---|
+| **FastAPI Gateway** | Request validation, size limits (1 MB), auth (`X-API-Key`), rate limits (20 req/min), security headers | [src/api/app.py](src/api/app.py) |
+| **Orchestrator Agent** | Multi-hop BFS traversal loop, depth bounds, escalation handling | [src/agents/orchestrator.py](src/agents/orchestrator.py) |
+| **Registry Crawler Agent** | Queries UK Companies House, GLEIF Global LEI, OpenCorporates, and ICIJ Offshore Leaks | [src/agents/crawler.py](src/agents/crawler.py) |
+| **Entity Resolution Agent** | 4-pass deduplication and cross-script matching via Gemini Embedding 2 | [src/agents/resolution.py](src/agents/resolution.py) |
+| **Graph Memory Agent** | NetworkX MultiDiGraph construction, compound UBO percentage math, cycle detection | [src/agents/graph_memory.py](src/agents/graph_memory.py) |
+| **Sanctions Screener** | 3-tier screening: OpenSanctions API, local JSONL dataset, and built-in OFAC/UN/EU/UK seed list | [src/agents/sanctions_screener.py](src/agents/sanctions_screener.py) |
+| **Risk Scoring Agent** | Structural anomaly flags: circular loops, nominee factories, secrecy jurisdictions, mass addresses | [src/agents/risk_scorer.py](src/agents/risk_scorer.py) |
+| **Report Generator Agent** | Structured JSON narrative via Gemini 3.8 Flash (temperature 0.1) with retry and deterministic fallback | [src/agents/report_generator.py](src/agents/report_generator.py) |
+| **Guardrail Monitor** | Prompt-injection scan (12 patterns + homoglyph normalization), citation grounding, disposition override | [src/agents/guardrails.py](src/agents/guardrails.py) |
+| **Storage & Audit Ledger** | SQLite WAL persistence, SHA-256 hash chain verification, BigQuery lake export | [src/core/storage.py](src/core/storage.py), [src/core/bigquery_client.py](src/core/bigquery_client.py) |
 
 ---
 
-## Google Cloud & DeepMind Technology Stack
+## Real Data Sources & Benchmarks
 
-- **Google Gemini 3.8 Flash (`gemini-3.8-flash`)**: Generates rigorous compliance narratives, synthesizes beneficial ownership paths, and produces structured JSON reports with deterministic fallback logic and exponential backoff retry (`tenacity`).
-- **Google Gemini Embedding 2 (`gemini-embedding-2`)**: Powers 3072-dimensional multilingual vector embeddings to resolve cross-border entities across Latin, Cyrillic, Arabic, and CJK alphabets without reliance on exact transliteration.
-- **Google Cloud Run**: Serverless container execution hosting the unified FastAPI application and interactive Web UI with instant auto-scaling and zero-idle cost.
-- **Google Cloud Build**: Turnkey CI/CD pipeline defined in `cloudbuild.yaml` compiling Docker multi-stage images and automating production deployments on git push.
-- **Google BigQuery**: Enterprise compliance data lake (`kyb_compliance_lake.audit_ledger`) streaming tamper-evident audit chains for regulatory auditability and batch compliance querying.
-- **Google Antigravity & Google ADK**: Agent coordination, tooling boundaries, and automated evaluation harnesses.
-
----
-
-## Real Investigative Datasets & Canonical Benchmarks
-
-Aegis KYB evaluates real-world public data sources — zero synthetic or mock records in benchmark mode:
-
-| Benchmark Case | Primary Source | Findings & Risk Typology | Real-World Entity / UBO |
-|---|---|---|---|
-| **Sonnette Overseas Inc.** (BVI-10196238) | ICIJ Offshore Leaks (Panama Papers) | **Risk Score: 1.00 (Critical)**<br>• Sanctions Match (OFAC SDN)<br>• Secrecy Jurisdiction (BVI)<br>• Nominee Directorship<br>• Mass Registered Address | **Sergei Roldugin** (100% Beneficial Control) routed via Mossack Fonseca & Sandalwood Continental (51% owned by Bank Rossiya). |
-| **DEEP MIND TECHNOLOGIES LIMITED** (#07386347) | UK Companies House Statutory Register | **Risk Score: 0.00 (Low)**<br>• Zero Sanctions Flags<br>• Official Statutory Registry<br>• Corporate Body Hierarchy | Controlled by **Google Global Holdings LLC** → **Alphabet Inc.** (PSC filings verified against live UK Registrar). |
-| **Brockville Corp / Cyprus / Malta** | Topological AML Benchmark | **Risk Score: 0.85 (High)**<br>• Circular Ownership Loop<br>• Multi-Hop Layering | Evaluates NetworkX cycle detection algorithm (`simple_cycles`) preventing circular equity bypass. |
+| Benchmark Entity | Primary Data Source | Outcome & Risk Profile |
+|---|---|---|
+| **Sonnette Overseas Inc.** (`VG`) | ICIJ Offshore Leaks (Panama Papers) | Risk Score 1.00 (Critical) — `REJECT`; 100% UBO Sergei Roldugin (OFAC SDN match), Mossack Fonseca nominee links, Bank Rossiya indirect ownership |
+| **DEEP MIND TECHNOLOGIES LIMITED** (`GB`) | UK Companies House Statutory Register (`#07386347`) | Risk Score 0.00 (Low) — `APPROVE`; verified PSC chain via Google Global Holdings LLC to Alphabet Inc. |
+| **Brockville Corporation Ltd** (`VG`) | Topological AML Benchmark | Risk Score High — circular ownership loop detection across intermediate holdings |
 
 ---
 
-## Tamper-Evident SHA-256 Audit Trail & BigQuery Lake
+## Cryptographic Audit Trail & BigQuery Compliance Lake
 
-Every investigation automatically compiles a cryptographic blockchain-style hash chain:
-
-$$\text{BlockHash}_n = \text{SHA-256}\Big(\text{BlockHash}_{n-1} \parallel \text{Timestamp} \parallel \text{Agent} \parallel \text{Action} \parallel \text{CanonicalJSON}(\text{Details})\Big)$$
-
-- **Genesis Root:** `GENESIS_ROOT_0000000000000000`
-- **Tamper Detection:** Modifying or deleting any historical agent log invalidates subsequent block hashes immediately.
-- **BigQuery Integration:** Audit blocks are streamed to BigQuery dataset `kyb_compliance_lake` using `scripts/bigquery_schema.sql` via `POST /v1/sync/bigquery`.
+- Every investigation constructs an append-only SHA-256 hash chain starting from `GENESIS_ROOT_0000000000000000`, linking each block via `SHA256(prev_hash : timestamp : agent : action : details)`.
+- Tampering with any historical entry breaks all subsequent block hashes and is detected by `StorageManager.verify_audit_trail_integrity`.
+- Audit records, graph snapshots, and entity classifications sync to Google BigQuery dataset `kyb_intelligence` (tables `investigations`, `audit_trail`, `entities` defined in [scripts/bigquery_schema.sql](scripts/bigquery_schema.sql)) via `POST /v1/investigation/{investigation_id}/sync-bigquery`.
 
 ---
 
 ## Production Security & Hardening
 
-1. **Information Exposure Mitigation:** Interactive documentation endpoints (`/docs`, `/redoc`, `/openapi.json`) are completely disabled in production (`docs_url=None`) to eliminate schema scraping, prompt-injection playgrounds, and Denial of Wallet (DoW) attack vectors.
-2. **Container Security:** Runs inside a hardened multi-stage Docker container (`python:3.11-slim`) executed by an unprivileged system user (`appuser`, UID 1000).
-3. **Prompt Injection Guardrails:** Comprehensive 12-pattern injection filter inspecting all inputs with NFKD Unicode homoglyph normalization.
-4. **Resilient Static Delivery:** Standalone bundled Tailwind CSS (`/static/tailwind.cdn.js`) prevents rendering failures caused by router DNS blocks or third-party CDN outages.
+- Interactive API docs (`/docs`, `/redoc`, `/openapi.json`) are disabled in FastAPI (`docs_url=None`, `redoc_url=None`, `openapi_url=None`) to prevent schema exposure and unauthenticated Gemini prompt-injection sandboxing.
+- Defensive HTTP security headers (`X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy`, `Cross-Origin-Opener-Policy`) are attached to every response.
+- Per-IP sliding-window rate limiting (`20` requests/minute) and 1 MB request size enforcement protect all `/v1/*` verification, report, audit, and BigQuery sync endpoints.
+- Containerized with a non-root user (`appuser`, UID 1000) in [Dockerfile](Dockerfile), with bundled local Tailwind fallback (`/static/tailwind.cdn.js`) for reliable UI rendering.
+- See [SECURITY.md](SECURITY.md) for vulnerability reporting and [AUDIT.md](AUDIT.md) / [CHANGES.md](CHANGES.md) for security audit history.
 
 ---
 
-## Quickstart & Local Setup
+## Local Setup & API Usage
 
-### Prerequisites
-- Python 3.11+
-- Google Cloud Project with Gemini API key (or Google AI Studio API key)
-
-### 1. Installation
-```bash
-git clone https://github.com/MinovKJ/beneficial-ownership-tracking.git
-cd beneficial-ownership-tracking
-pip install -r requirements-dev.txt
-cp .env.example .env
-```
-
-### 2. Configure Environment (`.env`)
-```ini
-GOOGLE_API_KEY=your_gemini_api_key_here
-GCP_PROJECT_ID=kyb-intelligence-buildathon
-GCP_REGION=us-central1
-GEMINI_MODEL=gemini-3.8-flash
-EMBEDDING_MODEL=gemini-embedding-2
-```
-
-### 3. Launch the Application
-```bash
-# Start FastAPI backend & bespoke editorial UI (Port 8000)
-uvicorn src.api.app:app --host 0.0.0.0 --port 8000 --reload
-
-# Start optional Streamlit classic dashboard (Port 8501)
-streamlit run src/dashboard.py
-```
-Open **[http://localhost:8000](http://localhost:8000)** to access the bespoke interactive graph dashboard.
+1. **Install dependencies:** Clone `https://github.com/MinovKJ/beneficial-ownership-tracking.git`, copy `.env.example` to `.env`, and run `pip install -r requirements-dev.txt`.
+2. **Configure environment variables in `.env`:** Set `GOOGLE_API_KEY`, `GCP_PROJECT_ID` (default `kyb-intelligence-buildathon`), `GCP_REGION` (`us-central1`), `GEMINI_MODEL` (`gemini-3.8-flash`), `EMBEDDING_MODEL` (`gemini-embedding-2`), and `API_SECRET_KEY`. Optional live connector keys: `COMPANIES_HOUSE_API_KEY`, `OPENCORPORATES_API_KEY`, `OPENSANCTIONS_API_KEY`.
+3. **Run the API and Editorial Web UI (port 8000):** Run `uvicorn src.api.app:app --host 0.0.0.0 --port 8000 --reload`, then open `http://localhost:8000`.
+4. **Run the optional Streamlit dashboard (port 8501):** Run `streamlit run src/dashboard.py`.
+5. **Run with Docker Compose:** Run `docker-compose up --build` (see [docker-compose.yml](docker-compose.yml)).
+6. **Call the verification API:** Send `POST /v1/verify-entity` with headers `Content-Type: application/json` and `X-API-Key: <your_api_secret_key>` and JSON body `{"entity_name": "Sonnette Overseas Inc.", "jurisdiction": "VG", "max_depth": 3}`.
+7. **Sync to BigQuery:** Send `POST /v1/investigation/{investigation_id}/sync-bigquery` with header `X-API-Key: <your_api_secret_key>`.
 
 ---
 
-## Verification & API Reference
+## Test Suite
 
-### Automated Verification Request (`POST /v1/verify-entity`)
-```bash
-curl -X POST "http://localhost:8000/v1/verify-entity" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "entity_name": "Sonnette Overseas Inc.",
-    "jurisdiction": "VG",
-    "depth": 3
-  }'
-```
+Run all 58 automated tests with `pytest tests/ -v`.
 
-### Response Schema Highlights
-```json
-{
-  "seed_entity": { "id": "comp_sonnette_bvi", "name": "Sonnette Overseas Inc.", "jurisdiction": "VG" },
-  "risk_score": 1.0,
-  "recommendation": "REJECT",
-  "ultimate_beneficial_owners": [
-    {
-      "name": "Sergei Roldugin",
-      "jurisdiction": "RU",
-      "effective_ownership_percentage": 100.0,
-      "is_sanctioned": true
-    }
-  ],
-  "risk_flags": [
-    { "type": "sanctions_match", "entity": "Sergei Roldugin", "list": "OFAC SDN" },
-    { "type": "high_risk_jurisdiction", "jurisdiction": "British Virgin Islands" },
-    { "type": "nominee_factory", "count": 2 }
-  ],
-  "audit_trail_id": "inv_a358cb0100b54fd2aeed",
-  "evidence_grade": "Grade A"
-}
-```
+| Test File | Coverage |
+|---|---|
+| [tests/test_pipeline.py](tests/test_pipeline.py) | End-to-end API endpoints, auth checks, depth bounds, rate limit (429), size limit (413), concurrency |
+| [tests/test_audit_cryptography_and_real_data.py](tests/test_audit_cryptography_and_real_data.py) | SHA-256 chain verification, tamper detection, real Panama Papers and UK Companies House DeepMind traversals |
+| [tests/test_bigquery_integration.py](tests/test_bigquery_integration.py) | BigQuery dataset formatting, sync endpoint, error handling |
+| [tests/test_guardrails.py](tests/test_guardrails.py) | 12-pattern prompt-injection detection, NFKD homoglyph checks, citation & recommendation overrides |
+| [tests/test_report_generator.py](tests/test_report_generator.py) | Gemini 3.8 Flash structured report synthesis and rule-based fallback paths |
+| [tests/test_resolution.py](tests/test_resolution.py) | 4-pass entity resolution, cross-type merge prevention, Gemini Embedding 2 similarity |
+| [tests/test_risk_scorer.py](tests/test_risk_scorer.py) | Circular ownership detection, nominee factory, secrecy jurisdiction, and clean entity scoring |
+| [tests/test_sanctions_screener.py](tests/test_sanctions_screener.py) | Exact, fuzzy, and clean entity screening against consolidated sanctions lists |
+| [tests/test_storage.py](tests/test_storage.py) | SQLite WAL persistence, investigation retrieval, audit trail storage |
 
 ---
 
-## Comprehensive Test Suite (58/58 Passing)
+## Team & License
 
-The repository includes 58 automated unit, integration, cryptographic, and live-data tests:
-
-```
-tests/
-  test_orchestrator.py                     — 7 passed (BFS loops, depth caps, end-to-end traversal)
-  test_crawler.py                          — 5 passed (Companies House, GLEIF, OpenCorporates)
-  test_resolution.py                       — 8 passed (4-pass entity resolution & vector embeddings)
-  test_risk_scorer.py                      — 7 passed (Cycle detection, nominee & address risk)
-  test_report_generator.py                 — 3 passed (Gemini 3.8 Flash synthesis & rule-based fallbacks)
-  test_graph_memory.py                     — 6 passed (MultiDiGraph operations, compound UBO percentages)
-  test_guardrails.py                       — 8 passed (Prompt injection, NFKD homoglyph filtering)
-  test_storage.py                          — 3 passed (SQLite WAL transaction isolation & audit log)
-  test_audit_cryptography_and_real_data.py — 11 passed (SHA-256 chain validation, Panama Papers traversal, DeepMind PSC resolution)
-```
-
-Run tests locally:
-```bash
-pytest tests/ -v
-# Output: 58 passed in ~45s
-```
-
----
-
-## Submission Team
-
-- **Team Name:** V0id
-- **Event:** Google DeepMind × Google Cloud Startup Buildathon India 2026
-- **Live Cloud Run URL:** https://beneficial-ownership-tracking-336849680123.us-central1.run.app
+- **Team:** Team V0id (Minov K Jomon)
+- **License:** Proprietary & Source-Available Evaluation License — All Rights Reserved ([LICENSE](LICENSE)). Automated KYB outputs are decision-support tools only and do not constitute legal or regulatory compliance advice.

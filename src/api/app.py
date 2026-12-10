@@ -27,12 +27,12 @@ logger = logging.getLogger(__name__)
 # Request payload ceiling: 1 MB
 MAX_REQUEST_BODY_BYTES = 1_048_576
 
-# Rate limiting configuration: 60 requests per minute per IP
+# Rate limiting configuration: 20 requests per minute per IP
 _rate_limit_lock = Lock()
 _client_request_history: Dict[str, List[float]] = defaultdict(list)
 _last_eviction_time: float = 0.0
 RATE_LIMIT_WINDOW = 60.0
-MAX_REQUESTS_PER_MINUTE = 60
+MAX_REQUESTS_PER_MINUTE = 20
 
 
 def _check_rate_limit(request: Request):
@@ -73,7 +73,7 @@ def _check_rate_limit(request: Request):
         if len(timestamps) >= MAX_REQUESTS_PER_MINUTE:
             raise HTTPException(
                 status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-                detail="Rate limit exceeded. Maximum 60 verification requests per minute.",
+                detail=f"Rate limit exceeded. Maximum {MAX_REQUESTS_PER_MINUTE} verification requests per minute.",
             )
         timestamps.append(now)
         _client_request_history[client_ip] = timestamps
