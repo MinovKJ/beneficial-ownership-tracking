@@ -91,7 +91,7 @@ Aegis KYB accepts a seed entity (company name, registration number, or individua
 
 ## Test Suite
 
-Run all 58 automated tests with `pytest tests/ -v`.
+Run all 58 automated test cases (55 test functions including parametrized boundary checks) with `pytest tests/ -v`.
 
 | Test File | Coverage |
 |---|---|
